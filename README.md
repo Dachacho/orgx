@@ -10,11 +10,7 @@ Early. The app shell, workspace and Markdown model have landed; the outline edit
 
 ## Stack
 
-Electron shell, TypeScript renderer with no UI framework, Markdown parsed into **Nodes** with a hand-written parser. The reasoning is recorded rather than assumed:
-
-- [`docs/adr/0001-plain-files-as-source-of-truth.md`](docs/adr/0001-plain-files-as-source-of-truth.md)
-- [`docs/adr/0002-web-ui-in-an-electron-shell.md`](docs/adr/0002-web-ui-in-an-electron-shell.md)
-- [`docs/adr/0004-electron-vite-and-a-framework-free-renderer.md`](docs/adr/0004-electron-vite-and-a-framework-free-renderer.md)
+Electron shell, TypeScript renderer with no UI framework, Markdown parsed into **Nodes** with a hand-written parser. The reasoning is recorded rather than assumed — start with [`docs/adr/0001-plain-files-as-source-of-truth.md`](docs/adr/0001-plain-files-as-source-of-truth.md) and [`docs/adr/0002-web-ui-in-an-electron-shell.md`](docs/adr/0002-web-ui-in-an-electron-shell.md); the rest are in [`docs/adr/`](docs/adr/).
 
 [`GLOSSARY.md`](GLOSSARY.md) fixes the vocabulary — Document, Node, State, Daily Document — so the code, the tickets and the UI use the same words.
 
