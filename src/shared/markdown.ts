@@ -97,6 +97,8 @@ export interface DuplicateId {
 }
 
 interface Line {
+  /** Offset of the first character of this line in the source. */
+  start: number
   text: string
   ending: LineEnding
 }
@@ -205,17 +207,17 @@ function splitLines(source: string): Line[] {
   for (let index = 0; index < source.length; index += 1) {
     const character = source[index]
     if (character === '\n') {
-      lines.push({ text: source.slice(start, index), ending: '\n' })
+      lines.push({ start, text: source.slice(start, index), ending: '\n' })
       start = index + 1
     } else if (character === '\r') {
       const crlf = source[index + 1] === '\n'
-      lines.push({ text: source.slice(start, index), ending: crlf ? '\r\n' : '\r' })
+      lines.push({ start, text: source.slice(start, index), ending: crlf ? '\r\n' : '\r' })
       if (crlf) index += 1
       start = index + 1
     }
   }
 
-  if (start < source.length) lines.push({ text: source.slice(start), ending: '' })
+  if (start < source.length) lines.push({ start, text: source.slice(start), ending: '' })
   return lines
 }
 
@@ -467,6 +469,67 @@ export function parse(source: string): MarkdownDocument {
   })
 
   return { preamble, nodes: roots }
+}
+
+/** A Node's heading with the source offsets the outline editor needs. */
+export interface OutlineHeading {
+  level: HeadingLevel
+  state: NodeState | null
+  title: string
+  /** Offset of the first character of the heading line. */
+  from: number
+  /** Offset just after the heading text, before its terminator. */
+  lineEnd: number
+  /** Offset just after the leading hashes. */
+  hashEnd: number
+  /** Where folding this Node starts, or null when it has nothing beneath it. */
+  foldFrom: number | null
+  /** Where folding this Node ends: the next same-or-higher heading, or the end. */
+  foldTo: number
+}
+
+/**
+ * The structural headings in source order, with the offsets an editor needs
+ * to decorate and fold them. It shares the parser with `parse`, so a line that
+ * is body text there is body text here too.
+ */
+export function outlineHeadings(source: string): OutlineHeading[] {
+  const lines = splitLines(source)
+  const headings = structuralHeadings(lines, frontMatterEnd(lines))
+
+  const outline = headings.map((entry) => {
+    const line = lines[entry.index]!
+    return {
+      level: entry.heading.level,
+      state: entry.heading.state,
+      title: entry.heading.title,
+      from: line.start,
+      lineEnd: line.start + line.text.length,
+      hashEnd: line.start + entry.heading.format.indent.length + entry.heading.level,
+      foldFrom: null as number | null,
+      foldTo: source.length
+    }
+  })
+  const afterHeadings = headings.map((entry) => {
+    const line = lines[entry.index]!
+    return line.start + line.text.length + line.ending.length
+  })
+
+  // The nearest same-or-higher heading after this one closes its subtree.
+  const open: number[] = []
+  outline.forEach((heading, index) => {
+    while (open.length > 0 && outline[open[open.length - 1]!]!.level >= heading.level) {
+      outline[open.pop()!]!.foldTo = heading.from
+    }
+    open.push(index)
+  })
+
+  outline.forEach((heading, index) => {
+    // An empty newline is not a subtree: fold only when something is hidden.
+    if (heading.foldTo > afterHeadings[index]!) heading.foldFrom = heading.lineEnd
+  })
+
+  return outline
 }
 
 function serialiseNode(node: Node): string {
