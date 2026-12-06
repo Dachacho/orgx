@@ -1,8 +1,7 @@
 import { build, createServer, preview } from 'electron-vite'
+import { stripElectronRunAsNode } from './env.mjs'
 
-// Some shells (and the T3 harness) export ELECTRON_RUN_AS_NODE, which turns
-// Electron into plain Node and makes it reject the flags electron-vite passes.
-delete process.env.ELECTRON_RUN_AS_NODE
+stripElectronRunAsNode()
 
 const mode = process.argv[2] ?? 'dev'
 

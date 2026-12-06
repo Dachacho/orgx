@@ -1,50 +1,38 @@
-import type { BootstrapState } from './env'
+import type { BootstrapState } from '../../shared/api'
 import './style.css'
 
-const editor = document.querySelector<HTMLTextAreaElement>('#editor')
-const notice = document.querySelector<HTMLDivElement>('#notice')
-const app = document.querySelector<HTMLDivElement>('#app')
+const editorElement = document.querySelector<HTMLTextAreaElement>('#editor')
+const noticeElement = document.querySelector<HTMLDivElement>('#notice')
+const appElement = document.querySelector<HTMLDivElement>('#app')
 
-if (!editor || !notice || !app) throw new Error('shell markup is missing')
+if (!editorElement || !noticeElement || !appElement) throw new Error('shell markup is missing')
 
-let hasDocument = false
-let saveTimer: number | undefined
-
-function scheduleWrite(firstKeystroke: boolean): void {
-  const text = editor!.value
-
-  if (firstKeystroke) {
-    // The file is written by the first keystroke, not by the launch.
-    hasDocument = true
-    void window.orgx.write(text)
-    return
-  }
-
-  if (saveTimer !== undefined) window.clearTimeout(saveTimer)
-  saveTimer = window.setTimeout(() => {
-    void window.orgx.write(editor!.value)
-  }, 250)
-}
+const editor = editorElement
+const notice = noticeElement
+const root = appElement
 
 async function start(): Promise<void> {
-  const state: BootstrapState = await window.orgx.bootstrap()
+  const launch = await window.orgx.launch()
 
-  if (state.notice !== null) {
-    notice!.textContent = state.notice
-    notice!.hidden = false
+  if (launch.notice !== null) {
+    notice.textContent = launch.notice
+    notice.hidden = false
   }
 
-  hasDocument = state.exists
-  editor!.value = state.text
-  editor!.focus()
-  const end = editor!.value.length
-  editor!.setSelectionRange(end, end)
+  const state: BootstrapState = await window.orgx.bootstrap()
+  editor.value = state.text
+  editor.focus()
+  const end = editor.value.length
+  editor.setSelectionRange(end, end)
 
-  app!.dataset.ready = 'true'
-
+  root.dataset.ready = 'true'
   window.orgx.editable()
 
-  editor!.addEventListener('input', () => scheduleWrite(!hasDocument))
+  editor.addEventListener('input', () => {
+    // Naive on purpose: ticket 05 replaces this with debounced atomic saves.
+    // Ticket 01 only owes the file's existence: it appears on the first keystroke.
+    void window.orgx.write(editor.value)
+  })
 }
 
 void start()

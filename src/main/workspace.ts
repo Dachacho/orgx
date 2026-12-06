@@ -31,7 +31,8 @@ export function createConfigStore(configFile: string): ConfigStore {
       try {
         const parsed: unknown = JSON.parse(readFileSync(configFile, 'utf8'))
         if (typeof parsed !== 'object' || parsed === null) return null
-        const workspacePath = (parsed as { workspacePath?: unknown }).workspacePath
+        if (!('workspacePath' in parsed)) return null
+        const workspacePath = parsed.workspacePath
         return typeof workspacePath === 'string' && workspacePath.length > 0 ? workspacePath : null
       } catch {
         return null

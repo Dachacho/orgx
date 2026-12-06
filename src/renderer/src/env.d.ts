@@ -1,15 +1,4 @@
-export interface BootstrapState {
-  documentPath: string
-  text: string
-  exists: boolean
-  notice: string | null
-}
-
-export interface OrgxApi {
-  bootstrap(): Promise<BootstrapState>
-  write(text: string): Promise<void>
-  editable(): void
-}
+import type { OrgxApi } from '../../shared/api'
 
 declare global {
   interface Window {

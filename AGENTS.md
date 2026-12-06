@@ -4,10 +4,11 @@
 
 - `npm run dev` — Electron window with renderer hot reload.
 - `npm run typecheck` — the three tsconfigs: node, web, e2e.
-- `npm test` — unit tests (vitest).
-- `npm run test:e2e` — builds, then drives the real app (Playwright + Electron).
-- `npm run check:startup` — asserts the launch budget with no debugger attached.
-- `npm run verify` — all of the above.
+- `npm test` — unit tests (vitest), pinned to a UTC+14 timezone.
+- `npm run test:e2e` — builds, then drives the real app headless (Playwright + Electron).
+- `npm run check:startup` — asserts the launch budget; needs a build, opens real windows.
+- `npm run verify` — typecheck, unit, build + e2e. No windows.
+- `npm run verify:full` — the above plus `check:startup`; four windows flash by.
 
 ## Agent skills
 

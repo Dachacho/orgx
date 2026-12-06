@@ -13,7 +13,7 @@
     "test:watch": "vitest",
     "test:e2e": "npm run build && playwright test",
     "check:startup": "node scripts/check-startup.mjs",
-    "verify": "npm run typecheck && npm test && npm run build && npm run test:e2e",
+    "verify": "npm run typecheck && npm test && npm run test:e2e",
     "verify:full": "npm run verify && npm run check:startup"
   },
   "devDependencies": {

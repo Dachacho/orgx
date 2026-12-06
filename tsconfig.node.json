@@ -11,6 +11,7 @@
   },
   "include": [
     "src/main/**/*.ts",
+    "src/shared/**/*.ts",
     "src/preload/**/*.ts",
     "test/unit/**/*.ts",
     "electron.vite.config.ts",

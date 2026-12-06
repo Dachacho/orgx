@@ -1,19 +1,30 @@
 import { spawn } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { cleanEnv } from './env.mjs'
 
 const WINDOW_VISIBLE_BUDGET_MS = 500
 const EDITABLE_BUDGET_MS = 1000
 const RUNS = 4
+const APP = join('out', 'main', 'index.js')
+
+if (!existsSync(APP)) {
+  console.error(`missing ${APP}; run \`npm run build\` before the startup check`)
+  process.exit(1)
+}
 
 const root = mkdtempSync(join(tmpdir(), 'orgx-startup-'))
 const workspace = join(root, 'workspace')
 mkdirSync(workspace)
 
 const log = join(root, 'startup.log')
-const env = { ...process.env, ORGX_USER_DATA: join(root, 'user-data'), ORGX_WORKSPACE_DIR: workspace, ORGX_STARTUP_LOG: log }
-delete env.ELECTRON_RUN_AS_NODE
+const env = cleanEnv({
+  ...process.env,
+  ORGX_USER_DATA: join(root, 'user-data'),
+  ORGX_WORKSPACE_DIR: workspace,
+  ORGX_STARTUP_LOG: log
+})
 
 function readRuns() {
   try {
@@ -48,12 +59,13 @@ try {
   for (let run = 1; run <= RUNS; run += 1) await launch(run)
 
   const runs = readRuns()
-  const rows = runs.map((run, index) => ({
-    run: index + 1,
-    'window visible (ms)': run.windowVisible,
-    'editable (ms)': run.editable
-  }))
-  console.table(rows)
+  console.table(
+    runs.map((run, index) => ({
+      run: index + 1,
+      'window visible (ms)': run.windowVisible,
+      'editable (ms)': run.editable
+    }))
+  )
 
   const warm = runs.slice(1)
   const median = (values) => {

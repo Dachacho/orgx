@@ -15,6 +15,12 @@ afterEach(() => {
 })
 
 describe('formatDay', () => {
+  it('runs in a zone where the local day and the UTC day differ', () => {
+    // Guard for the suite itself: at UTC+14 a midday-agnostic implementation
+    // cannot accidentally look correct.
+    expect(new Date(2026, 11, 7, 0, 30, 0).getTimezoneOffset()).toBe(-840)
+  })
+
   it('formats the local calendar day, zero-padded', () => {
     expect(formatDay(new Date(2026, 0, 5, 9, 0, 0))).toBe('2026-01-05')
     expect(formatDay(new Date(2026, 11, 7, 0, 0, 0))).toBe('2026-12-07')

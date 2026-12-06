@@ -2,13 +2,13 @@ import { _electron as electron, expect, test, type ElectronApplication } from '@
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { cleanEnv } from '../../scripts/env.mjs'
 
 type Harness = {
   root: string
   workspace: string
   userData: string
   pickLog: string
-  startupLog: string
 }
 
 function harness(): Harness {
@@ -19,19 +19,19 @@ function harness(): Harness {
     root,
     workspace,
     userData: join(root, 'user-data'),
-    pickLog: join(root, 'pick.log'),
-    startupLog: join(root, 'startup.log')
+    pickLog: join(root, 'pick.log')
   }
 }
 
 function launch(box: Harness, workspace: string = box.workspace): Promise<ElectronApplication> {
-  // Some shells export ELECTRON_RUN_AS_NODE, which turns Electron into plain Node
-  // and rejects the debugging flags Playwright passes.
-  const env: Record<string, string> = {}
-  for (const [key, value] of Object.entries(process.env)) {
-    if (key === 'ELECTRON_RUN_AS_NODE' || value === undefined) continue
-    env[key] = value
-  }
+  const env = cleanEnv({
+    ...process.env,
+    ORGX_USER_DATA: box.userData,
+    ORGX_WORKSPACE_DIR: workspace,
+    ORGX_PICK_LOG: box.pickLog,
+    ORGX_TEST_UNFOCUSED: '1',
+    ORGX_HEADLESS: '1'
+  })
 
   return electron.launch({
     args: [
@@ -40,15 +40,7 @@ function launch(box: Harness, workspace: string = box.workspace): Promise<Electr
       '--disable-renderer-backgrounding',
       '--disable-backgrounding-occluded-windows'
     ],
-    env: {
-      ...env,
-      ORGX_USER_DATA: box.userData,
-      ORGX_WORKSPACE_DIR: workspace,
-      ORGX_PICK_LOG: box.pickLog,
-      ORGX_STARTUP_LOG: box.startupLog,
-      ORGX_TEST_UNFOCUSED: '1',
-      ORGX_HEADLESS: '1'
-    }
+    env
   })
 }
 
@@ -59,17 +51,9 @@ function todayFile(workspace: string): string {
   return join(workspace, `${now.getFullYear()}-${month}-${day}.md`)
 }
 
-function pickCount(box: Harness): number {
+function countLines(file: string): number {
   try {
-    return readFileSync(box.pickLog, 'utf8').split('\n').filter(Boolean).length
-  } catch {
-    return 0
-  }
-}
-
-function startupRuns(box: Harness): number {
-  try {
-    return readFileSync(box.startupLog, 'utf8').split('\n').filter(Boolean).length
+    return readFileSync(file, 'utf8').split('\n').filter(Boolean).length
   } catch {
     return 0
   }
@@ -94,11 +78,12 @@ test('first launch asks for a folder and opens today with the caret live', async
   const { app, window } = await open(box)
 
   expect(await window.evaluate(() => document.activeElement?.id)).toBe('editor')
-  expect(pickCount(box)).toBe(1)
+  expect(countLines(box.pickLog)).toBe(1)
   expect(readdirSync(box.workspace)).toEqual([])
   expect(await window.locator('#editor').inputValue()).toBe('')
 
-  // Nothing else: no tour, no modal, no copy.
+  // Nothing else: one window, no dialog, no copy.
+  expect(app.windows()).toHaveLength(1)
   expect(await window.evaluate(() => document.querySelectorAll('dialog,[role=dialog]').length)).toBe(0)
   expect((await window.evaluate(() => document.body.innerText)).trim()).toBe('')
 
@@ -131,7 +116,7 @@ test('second launch reopens the workspace and the document without a picker', as
 
   const second = await open(box)
 
-  expect(pickCount(box)).toBe(1)
+  expect(countLines(box.pickLog)).toBe(1)
   expect(await second.window.locator('#editor').inputValue()).toBe('kept across launches')
   expect(await second.window.evaluate(() => document.activeElement?.id)).toBe('editor')
 
@@ -153,7 +138,7 @@ test('a moved workspace produces a plain message and asks again instead of crash
   const { app, window } = await open(box, elsewhere)
 
   await expect(window.locator('#notice')).toHaveText(/can.t find your workspace/i)
-  expect(pickCount(box)).toBe(1)
+  expect(countLines(box.pickLog)).toBe(1)
 
   await window.locator('#editor').type('recovered')
   await expect
@@ -161,30 +146,4 @@ test('a moved workspace produces a plain message and asks again instead of crash
     .toEqual([expect.stringMatching(/^\d{4}-\d{2}-\d{2}\.md$/)])
 
   await app.close()
-})
-
-test('a warm launch records its startup timings without blocking typing', async () => {
-  const box = harness()
-  boxes.push(box)
-
-  const cold = await open(box)
-  await expect.poll(() => startupRuns(box)).toBe(1)
-  await cold.app.close()
-
-  const warm = await open(box)
-  await expect.poll(() => startupRuns(box)).toBe(2)
-  await warm.app.close()
-
-  const runs = readFileSync(box.startupLog, 'utf8')
-    .split('\n')
-    .filter(Boolean)
-    .map((line) => JSON.parse(line) as { processStart: number; windowVisible: number; editable: number })
-  const latest = runs.at(-1)!
-
-  // The 500ms/1s budget is asserted by `npm run check:startup`, which launches
-  // the built app without Playwright's debugger attached; that instrumentation
-  // adds ~240ms to startup and would make this measurement dishonest.
-  console.log('startup timings (ms):', latest)
-  expect(latest.windowVisible).toBeGreaterThan(latest.processStart)
-  expect(latest.editable).toBeGreaterThanOrEqual(latest.windowVisible)
 })
