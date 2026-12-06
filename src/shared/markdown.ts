@@ -1,0 +1,354 @@
+/**
+ * The Markdown document model: a file becomes a tree of Nodes, and back.
+ *
+ * The model never normalises anything it did not have to understand. Every
+ * byte the parser consumed is kept on the Node it belongs to, so
+ * `serialise(parse(source)) === source` for any file, edited by the app or
+ * not. Bodies are opaque Markdown; only headings and the property lines
+ * directly beneath them are interpreted.
+ */
+
+export type HeadingLevel = 1 | 2 | 3 | 4 | 5 | 6
+
+export type NodeState = 'TODO' | 'DONE'
+
+/** A `key:: value` line directly beneath a heading. */
+export interface Property {
+  /** Text before `::`. */
+  key: string
+  /** Whitespace between `::` and `value`, byte-exact. */
+  separator: string
+  /** Everything after the separator, byte-exact. Trim before comparing. */
+  value: string
+  /** The line's terminator: `\n`, `\r\n`, `\r`, or `''` at end of file. */
+  ending: string
+}
+
+/**
+ * The parts of a heading line that are formatting rather than meaning.
+ * Keeping them lets `serialise` reproduce the line exactly.
+ */
+export interface HeadingFormat {
+  /** Up to three spaces of indentation before the hashes. */
+  indent: string
+  /** Whitespace between the hashes and the rest of the line. */
+  separator: string
+  /** Whitespace between the state and the title. */
+  stateSeparator: string
+  /** Whitespace after the title when there is no closing sequence. */
+  trailing: string
+  /** An optional ATX closing sequence, including the whitespace before it. */
+  closing: string
+  /** The line's terminator: `\n`, `\r\n`, `\r`, or `''` at end of file. */
+  ending: string
+}
+
+/** A heading and its body, up to the next heading of the same or higher level. */
+export interface Node {
+  level: HeadingLevel
+  state: NodeState | null
+  /** The heading text after the state, without an ATX closing sequence. */
+  title: string
+  properties: Property[]
+  /** Opaque Markdown body, byte-exact, including line endings. */
+  body: string
+  children: Node[]
+  format: HeadingFormat
+}
+
+export interface MarkdownDocument {
+  /** Front matter and any text before the first heading, byte-exact. */
+  preamble: string
+  nodes: Node[]
+}
+
+export interface DocumentSource {
+  /** The path used only to identify this document in a report. */
+  path: string
+  document: MarkdownDocument
+}
+
+export interface IdOccurrence {
+  path: string
+  level: HeadingLevel
+  title: string
+}
+
+export interface DuplicateId {
+  id: string
+  occurrences: IdOccurrence[]
+}
+
+interface Line {
+  text: string
+  ending: string
+}
+
+interface ParsedHeading {
+  level: HeadingLevel
+  state: NodeState | null
+  title: string
+  format: HeadingFormat
+}
+
+const HEADING = /^( {0,3})(#{1,6})(?:([ \t]+)(.*))?$/
+const PROPERTY = /^([A-Za-z][A-Za-z0-9_-]*)::([ \t]*)(.*)$/
+const CLOSING = /([ \t]+)(#+)[ \t]*$/
+const STATE = /^(TODO|DONE)(?=[ \t]|$)/
+const TRAILING = /([ \t]+)$/
+const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/
+const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/
+const FRONT_MATTER_START = /^---[ \t]*$/
+const FRONT_MATTER_END = /^(?:---|\.\.\.)[ \t]*$/
+
+/** Split into lines without losing which terminator each line used. */
+function splitLines(source: string): Line[] {
+  const lines: Line[] = []
+  let start = 0
+
+  for (let index = 0; index < source.length; index += 1) {
+    const character = source[index]
+    if (character === '\n') {
+      lines.push({ text: source.slice(start, index), ending: '\n' })
+      start = index + 1
+    } else if (character === '\r') {
+      const crlf = source[index + 1] === '\n'
+      lines.push({ text: source.slice(start, index), ending: crlf ? '\r\n' : '\r' })
+      if (crlf) index += 1
+      start = index + 1
+    }
+  }
+
+  if (start < source.length) lines.push({ text: source.slice(start), ending: '' })
+  return lines
+}
+
+function sourceOf(lines: readonly Line[]): string {
+  let result = ''
+  for (const line of lines) result += line.text + line.ending
+  return result
+}
+
+/** The number of lines in the leading front matter block, if it is closed. */
+function frontMatterEnd(lines: readonly Line[]): number {
+  if (lines.length === 0 || !FRONT_MATTER_START.test(lines[0]!.text)) return 0
+
+  for (let index = 1; index < lines.length; index += 1) {
+    if (FRONT_MATTER_END.test(lines[index]!.text)) return index + 1
+  }
+
+  // An unterminated block is not front matter; treat it as ordinary text.
+  return 0
+}
+
+/** Heading line indices that are outside front matter and fenced code. */
+function headingLines(lines: readonly Line[], from: number): number[] {
+  const headings: number[] = []
+  let fence: { character: string; length: number } | null = null
+
+  for (let index = from; index < lines.length; index += 1) {
+    const text = lines[index]!.text
+
+    if (fence) {
+      const close = FENCE_CLOSE.exec(text)
+      if (
+        close &&
+        close[1]![0] === fence.character &&
+        close[1]!.length >= fence.length
+      ) {
+        fence = null
+      }
+      continue
+    }
+
+    const open = FENCE_OPEN.exec(text)
+    if (open) {
+      const marker = open[1]!
+      const info = open[2]!
+      // A backtick fence's info string may not contain a backtick.
+      if (!(marker[0] === '`' && info.includes('`'))) {
+        fence = { character: marker[0]!, length: marker.length }
+        continue
+      }
+    }
+
+    if (HEADING.test(text)) headings.push(index)
+  }
+
+  return headings
+}
+
+function parseHeading(line: Line): ParsedHeading {
+  const match = HEADING.exec(line.text)!
+  const level = match[2]!.length as HeadingLevel
+  const separator = match[3] ?? ''
+  let rest = match[4] ?? ''
+
+  let closing = ''
+  const closingMatch = CLOSING.exec(rest)
+  if (closingMatch) {
+    closing = closingMatch[0]
+    rest = rest.slice(0, closingMatch.index)
+  }
+
+  let state: NodeState | null = null
+  let stateSeparator = ''
+  const stateMatch = STATE.exec(rest)
+  if (stateMatch) {
+    state = stateMatch[1] as NodeState
+    rest = rest.slice(stateMatch[0].length)
+    const whitespace = /^[ \t]+/.exec(rest)
+    if (whitespace) {
+      stateSeparator = whitespace[0]
+      rest = rest.slice(stateSeparator.length)
+    }
+  }
+
+  let trailing = ''
+  if (closing === '') {
+    const trailingMatch = TRAILING.exec(rest)
+    if (trailingMatch) {
+      trailing = trailingMatch[0]
+      rest = rest.slice(0, trailingMatch.index)
+    }
+  }
+
+  return {
+    level,
+    state,
+    title: rest,
+    format: {
+      indent: match[1]!,
+      separator,
+      stateSeparator,
+      trailing,
+      closing,
+      ending: line.ending
+    }
+  }
+}
+
+function parseProperty(line: Line): Property | null {
+  const match = PROPERTY.exec(line.text)
+  if (!match) return null
+
+  return {
+    key: match[1]!,
+    separator: match[2]!,
+    value: match[3]!,
+    ending: line.ending
+  }
+}
+
+function parseNode(lines: readonly Line[], start: number, end: number): Node {
+  const heading = parseHeading(lines[start]!)
+  const properties: Property[] = []
+  let cursor = start + 1
+
+  while (cursor < end) {
+    const property = parseProperty(lines[cursor]!)
+    if (!property) break
+    properties.push(property)
+    cursor += 1
+  }
+
+  return {
+    level: heading.level,
+    state: heading.state,
+    title: heading.title,
+    properties,
+    body: sourceOf(lines.slice(cursor, end)),
+    children: [],
+    format: heading.format
+  }
+}
+
+/**
+ * Parse a Markdown file into a tree of Nodes. The result is lossless: every
+ * byte is either in `preamble`, a Node's fields, or a Node's body.
+ */
+export function parse(source: string): MarkdownDocument {
+  const lines = splitLines(source)
+  const contentStart = frontMatterEnd(lines)
+  const headingIndices = headingLines(lines, contentStart)
+  const preambleEnd = headingIndices[0] ?? lines.length
+  const preamble = sourceOf(lines.slice(0, preambleEnd))
+
+  const roots: Node[] = []
+  const stack: Node[] = []
+
+  headingIndices.forEach((start, position) => {
+    const end = headingIndices[position + 1] ?? lines.length
+    const node = parseNode(lines, start, end)
+
+    while (stack.length > 0 && stack[stack.length - 1]!.level >= node.level) {
+      stack.pop()
+    }
+
+    const parent = stack[stack.length - 1]
+    if (parent) parent.children.push(node)
+    else roots.push(node)
+
+    stack.push(node)
+  })
+
+  return { preamble, nodes: roots }
+}
+
+function serialiseNode(node: Node): string {
+  const hashes = '#'.repeat(node.level)
+  const state = node.state === null ? '' : node.state + node.format.stateSeparator
+  const heading =
+    node.format.indent +
+    hashes +
+    node.format.separator +
+    state +
+    node.title +
+    node.format.trailing +
+    node.format.closing +
+    node.format.ending
+  const properties = node.properties
+    .map((property) => `${property.key}::${property.separator}${property.value}${property.ending}`)
+    .join('')
+  const children = node.children.map(serialiseNode).join('')
+
+  return heading + properties + node.body + children
+}
+
+/** Turn a tree of Nodes back into the file it came from. */
+export function serialise(document: MarkdownDocument): string {
+  return document.preamble + document.nodes.map(serialiseNode).join('')
+}
+
+function collectIds(nodes: readonly Node[], path: string, into: Map<string, IdOccurrence[]>): void {
+  for (const node of nodes) {
+    for (const property of node.properties) {
+      if (property.key !== 'id') continue
+      const id = property.value.trim()
+      if (id === '') continue
+
+      const occurrences = into.get(id) ?? []
+      occurrences.push({ path, level: node.level, title: node.title })
+      into.set(id, occurrences)
+    }
+
+    collectIds(node.children, path, into)
+  }
+}
+
+/**
+ * Report every `id` that appears on more than one Node across a workspace.
+ * Duplicate ids are never merged or silently accepted.
+ */
+export function findDuplicateIds(documents: readonly DocumentSource[]): DuplicateId[] {
+  const byId = new Map<string, IdOccurrence[]>()
+
+  for (const { path, document } of documents) {
+    collectIds(document.nodes, path, byId)
+  }
+
+  return [...byId.entries()]
+    .filter(([, occurrences]) => occurrences.length > 1)
+    .map(([id, occurrences]) => ({ id, occurrences }))
+    .sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0))
+}
