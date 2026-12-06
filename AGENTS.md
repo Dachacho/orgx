@@ -14,7 +14,7 @@
 
 ### Issue tracker
 
-Issues and specs live as markdown files under `.scratch/<feature>/`. See `docs/agents/issue-tracker.md`.
+Specs and tickets live as tracked markdown files under `specs/<feature>/`, with cited research under `research/`. `.scratch/` is ignored working space only. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

@@ -22,8 +22,10 @@ Thumbs.db
 .vscode/
 !.vscode/extensions.json
 
-# The agent's working folder: research, specs, tickets, reviews. Local only.
-# Durable decisions live in docs/adr and GLOSSARY.md, which are tracked.
+# Disposable agent output: review reports, prototypes, handoffs, notes.
+# Specs and tickets are tracked under specs/ because worktrees need them;
+# research is tracked under research/ for the same reason.
+# Durable decisions live in docs/adr and GLOSSARY.md.
 .scratch/
 
 # Test artifacts
