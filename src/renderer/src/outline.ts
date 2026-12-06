@@ -1,0 +1,253 @@
+import {
+  foldEffect,
+  foldService,
+  foldGutter,
+  foldedRanges,
+  unfoldEffect
+} from '@codemirror/language'
+import {
+  EditorState,
+  StateField,
+  type Extension,
+  type Range,
+  type Transaction
+} from '@codemirror/state'
+import {
+  Decoration,
+  EditorView,
+  ViewPlugin,
+  type DecorationSet,
+  type KeyBinding,
+  type ViewUpdate
+} from '@codemirror/view'
+import { outlineHeadings, type OutlineHeading } from '../../shared/markdown'
+
+/**
+ * Every structural heading in the buffer, recomputed whenever the text
+ * changes. Decorations, folding and the fold markers all read this one field,
+ * so the buffer is parsed once per edit however many features ask.
+ */
+const outlineField = StateField.define<readonly OutlineHeading[]>({
+  create: (state) => outlineHeadings(state.doc.toString()),
+  update: (headings, transaction) =>
+    transaction.docChanged ? outlineHeadings(transaction.newDoc.toString()) : headings
+})
+
+/** Where a Node's subtree sits in the buffer. */
+interface FoldRange {
+  from: number
+  to: number
+}
+
+/** A selection that folding hid, so unfolding can put the caret back. */
+interface HiddenSelection extends FoldRange {
+  anchor: number
+  head: number
+}
+
+function sameRange(left: FoldRange, right: FoldRange): boolean {
+  return left.from === right.from && left.to === right.to
+}
+
+function within(position: number, range: FoldRange): boolean {
+  return position >= range.from && position <= range.to
+}
+
+/**
+ * Caret positions that were inside a subtree when it folded. Positions map
+ * through later edits, so a caret inside a folded subtree still unfolds where
+ * it was, even after text elsewhere moved.
+ */
+const hiddenSelections = StateField.define<readonly HiddenSelection[]>({
+  create: () => [],
+  update(value, transaction: Transaction) {
+    let selections = value.map((selection) => ({
+      from: transaction.changes.mapPos(selection.from, 1),
+      to: transaction.changes.mapPos(selection.to, -1),
+      anchor: transaction.changes.mapPos(selection.anchor, 1),
+      head: transaction.changes.mapPos(selection.head, 1)
+    }))
+
+    for (const effect of transaction.effects) {
+      if (effect.is(foldEffect)) {
+        const range = effect.value
+        const selection = transaction.startState.selection.main
+        if (within(selection.anchor, range) || within(selection.head, range)) {
+          selections = [
+            ...selections.filter((saved) => !sameRange(saved, range)),
+            { ...range, anchor: selection.anchor, head: selection.head }
+          ]
+        }
+      } else if (effect.is(unfoldEffect)) {
+        selections = selections.filter((saved) => !sameRange(saved, effect.value))
+      }
+    }
+
+    return selections
+  }
+})
+
+function foldableRange(heading: OutlineHeading): FoldRange | null {
+  if (heading.foldFrom === null || heading.foldTo <= heading.foldFrom) return null
+  return { from: heading.foldFrom, to: heading.foldTo }
+}
+
+/** The Node the caret is in: the last heading at or before it that still contains it. */
+function currentNode(state: EditorState, position: number): OutlineHeading | null {
+  const headings = state.field(outlineField)
+  let found: OutlineHeading | null = null
+
+  for (let index = 0; index < headings.length; index += 1) {
+    const heading = headings[index]!
+    if (heading.from > position) break
+    // A Node runs to the next heading of any level, or to the end of the
+    // buffer. `foldTo` stops before the final line break, so it cannot be the
+    // containment bound: a caret on the last empty line would fall outside.
+    const end = headings[index + 1]?.from ?? state.doc.length
+    if (end >= position) found = heading
+  }
+
+  return found
+}
+
+function headingOnLine(state: EditorState, lineStart: number): OutlineHeading | null {
+  return state.field(outlineField).find((heading) => heading.from === lineStart) ?? null
+}
+
+function foldedRange(state: EditorState, heading: OutlineHeading): FoldRange | null {
+  const target = foldableRange(heading)
+  if (target === null) return null
+
+  let found: FoldRange | null = null
+  foldedRanges(state).between(target.from, target.to, (from, to) => {
+    if (from === target.from) found = { from, to }
+  })
+  return found
+}
+
+function fold(view: EditorView, heading: OutlineHeading): boolean {
+  const range = foldableRange(heading)
+  if (range === null || foldedRange(view.state, heading) !== null) return true
+
+  const selection = view.state.selection.main
+  const hidesCaret = within(selection.anchor, range) || within(selection.head, range)
+  view.dispatch({
+    effects: foldEffect.of(range),
+    // The caret is on the heading from now on; unfolding puts it back.
+    ...(hidesCaret ? { selection: { anchor: range.from } } : {})
+  })
+  return true
+}
+
+function unfold(view: EditorView, heading: OutlineHeading): boolean {
+  const range = foldedRange(view.state, heading)
+  if (range === null) return true
+
+  const selection = view.state.selection.main
+  const saved = view.state
+    .field(hiddenSelections)
+    .find((entry) => sameRange(entry, range))
+  // Only put the caret back when folding is what moved it. If the person has
+  // moved on since, unfolding must not yank it back into the subtree.
+  const restore = saved !== undefined && selection.empty && selection.head === range.from
+
+  view.dispatch({
+    effects: unfoldEffect.of(range),
+    ...(restore ? { selection: { anchor: saved.anchor, head: saved.head } } : {})
+  })
+  return true
+}
+
+function toggle(view: EditorView, heading: OutlineHeading): boolean {
+  return foldedRange(view.state, heading) === null
+    ? fold(view, heading)
+    : unfold(view, heading)
+}
+
+/** Fold the Node the caret is in. Consumes the key even when there is nothing to hide. */
+export function foldCurrentNode(view: EditorView): boolean {
+  const heading = currentNode(view.state, view.state.selection.main.head)
+  if (heading === null) return true
+  return fold(view, heading)
+}
+
+/** Unfold the Node the caret is in, putting the caret back where it was inside. */
+export function unfoldCurrentNode(view: EditorView): boolean {
+  const heading = currentNode(view.state, view.state.selection.main.head)
+  if (heading === null) return true
+  return unfold(view, heading)
+}
+
+/** Alt+Left / Alt+Right: the keyboard path the reveal line advertises. */
+export const foldKeymap: readonly KeyBinding[] = [
+  { key: 'Alt-ArrowLeft', run: foldCurrentNode, preventDefault: true },
+  { key: 'Alt-ArrowRight', run: unfoldCurrentNode, preventDefault: true }
+]
+
+function foldMarker(open: boolean): HTMLElement {
+  const marker = document.createElement('span')
+  marker.className = 'fold-marker'
+  marker.dataset.folded = open ? 'false' : 'true'
+  marker.textContent = open ? '▾' : '▸'
+  marker.title = open ? 'Fold' : 'Unfold'
+  marker.setAttribute('aria-hidden', 'true')
+  return marker
+}
+
+const folding: Extension = [
+  outlineField,
+  hiddenSelections,
+  foldService.of((state, lineStart) => {
+    const heading = headingOnLine(state, lineStart)
+    return heading === null ? null : foldableRange(heading)
+  }),
+  foldGutter({
+    markerDOM: foldMarker,
+    domEventHandlers: {
+      click(view, line, event) {
+        const target = event.target
+        if (!(target instanceof Element) || target.closest('.fold-marker') === null) return true
+        const heading = headingOnLine(view.state, line.from)
+        if (heading !== null) toggle(view, heading)
+        return true
+      }
+    }
+  })
+]
+
+function headingDecoration(heading: OutlineHeading): Range<Decoration>[] {
+  return [
+    Decoration.line({
+      class: `cm-outline-heading cm-outline-level-${heading.level}`,
+      attributes: { 'data-outline-level': String(heading.level) }
+    }).range(heading.from),
+    Decoration.mark({ class: 'cm-outline-hashes' }).range(heading.from, heading.hashEnd)
+  ]
+}
+
+class HeadingHighlighter {
+  decorations: DecorationSet
+
+  constructor(view: EditorView) {
+    this.decorations = this.build(view)
+  }
+
+  update(update: ViewUpdate): void {
+    if (update.docChanged || update.viewportChanged) this.decorations = this.build(update.view)
+  }
+
+  private build(view: EditorView): DecorationSet {
+    const decorations: Range<Decoration>[] = []
+    for (const heading of view.state.field(outlineField)) {
+      decorations.push(...headingDecoration(heading))
+    }
+    return Decoration.set(decorations, true)
+  }
+}
+
+const headingHighlighter = ViewPlugin.fromClass(HeadingHighlighter, {
+  decorations: (plugin) => plugin.decorations
+})
+
+/** Folding, fold markers and outline typography for the document in the editor. */
+export const outlineExtensions: Extension = [folding, headingHighlighter]

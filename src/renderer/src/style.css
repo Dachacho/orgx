@@ -3,6 +3,8 @@
   --paper: #fbfaf7;
   --ink: #22201d;
   --dim: #8a8378;
+  --root-rule: rgb(34 32 29 / 0.1);
+  --keycap: rgb(34 32 29 / 0.05);
   --measure: 68ch;
 }
 
@@ -11,6 +13,8 @@
     --paper: #191817;
     --ink: #e9e5de;
     --dim: #7d766c;
+    --root-rule: rgb(233 229 222 / 0.12);
+    --keycap: rgb(233 229 222 / 0.07);
   }
 }
 
@@ -30,21 +34,22 @@ body {
   font-family: ui-serif, Georgia, 'Iowan Old Style', 'Times New Roman', serif;
   font-size: 16px;
   line-height: 1.5;
+  overflow: hidden;
 }
 
 #app {
   height: 100%;
   display: flex;
   flex-direction: column;
-  padding: 48px 32px 32px;
 }
 
 #notice {
+  flex: none;
   max-width: var(--measure);
-  margin: 0 auto 16px;
+  margin: 16px auto 0;
+  padding-left: 12px;
   color: var(--ink);
   border-left: 3px solid var(--dim);
-  padding-left: 12px;
   font-family: ui-sans-serif, system-ui, sans-serif;
   font-size: 0.875rem;
 }
@@ -55,22 +60,128 @@ body {
 
 main {
   flex: 1;
+  min-height: 0;
   display: flex;
   justify-content: center;
-  min-height: 0;
+  padding: 48px 32px 24px;
+  overflow: hidden;
 }
 
 #editor {
   width: 100%;
   max-width: var(--measure);
   height: 100%;
-  resize: none;
-  border: 0;
-  outline: 0;
-  padding: 0;
+  min-height: 0;
+}
+
+/* CodeMirror owns the inside of #editor; the measure and typography stay here. */
+#editor .cm-editor {
+  height: 100%;
   background: transparent;
   color: inherit;
-  font: inherit;
+}
+
+#editor .cm-editor.cm-focused {
+  outline: none;
+}
+
+#editor .cm-scroller {
+  font-family: inherit;
+  font-size: inherit;
   line-height: inherit;
-  tab-size: 2;
+  padding-bottom: 24px;
+}
+
+#editor .cm-content {
+  padding: 0;
+  caret-color: var(--ink);
+}
+
+#editor .cm-line {
+  padding: 0;
+}
+
+#editor .cm-gutters {
+  background: transparent;
+  border: 0;
+  color: var(--dim);
+}
+
+#editor .cm-foldGutter {
+  width: 1.5em;
+}
+
+#editor .cm-foldGutter .cm-gutterElement {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+}
+
+.fold-marker {
+  display: inline-block;
+  width: 1em;
+  text-align: center;
+  cursor: pointer;
+  opacity: 0.5;
+  user-select: none;
+}
+
+.fold-marker:hover {
+  opacity: 1;
+}
+
+#editor .cm-outline-hashes {
+  color: var(--dim);
+  font-weight: 400;
+}
+
+#editor .cm-outline-heading {
+  font-weight: 600;
+}
+
+#editor .cm-outline-level-1,
+#editor .cm-outline-level-2 {
+  font-weight: 700;
+}
+
+#editor .cm-foldPlaceholder {
+  background: transparent;
+  border: 0;
+  color: var(--dim);
+  padding: 0 2px;
+}
+
+#reveal {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  min-height: 2.25em;
+  padding: 6px 32px 10px;
+  border-top: 1px solid var(--root-rule);
+  color: var(--dim);
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  user-select: none;
+}
+
+.reveal-command {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+#reveal kbd {
+  font: inherit;
+  padding: 0 4px;
+  border: 1px solid var(--root-rule);
+  border-radius: 4px;
+  background: var(--keycap);
+  color: var(--dim);
+}
+
+.reveal-separator {
+  opacity: 0.6;
 }
