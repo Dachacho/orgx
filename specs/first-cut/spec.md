@@ -13,7 +13,7 @@ It is a tool that should be worth opening on a boring Tuesday. Format decisions 
 
 ## Non-goals
 
-Links and backlinks, repeaters, refile, archive, resurface, per-file keyword sets, the second date (`scheduled`), tags, folders-as-structure, sync, mobile, accounts, plugins, AI, graph view, calendar integration, import from anything, export to anything, and screen-reader support (semantic elements are used throughout; nothing gates on assistive technology).
+Links and backlinks, repeaters, refile, archive, resurface, per-file keyword sets, the second date (`scheduled`), tags, folders-as-structure, sync, mobile, Windows and Linux builds, accounts, plugins, AI, graph view, calendar integration, import from anything, export to anything, and screen-reader support (semantic elements are used throughout; nothing gates on assistive technology).
 
 Syncing the workspace with Git, Syncthing, Dropbox or iCloud is neither supported nor prevented. It is the user's file, and they may point any client at it.
 
