@@ -60,7 +60,11 @@ test('a heading has a fold marker, folding hides its subtree and unfolding resto
   await expect(marker(window, 0)).toHaveAttribute('data-folded', 'true')
   await expect.poll(() => editorText(window)).not.toContain('deep line')
   expect(await editorText(window)).not.toContain('intro line')
-  expect(await editorText(window)).toContain('# Project')
+
+  const foldedLines = (await editorText(window)).split('\n')
+  expect(foldedLines.some((line) => line.startsWith('# Project') && line.endsWith('…'))).toBe(true)
+  expect(foldedLines).toContain('# Second')
+
   expect(await editorText(window)).toContain('last line')
 
   // Fold state is per session: it never reaches the file.

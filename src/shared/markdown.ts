@@ -484,7 +484,11 @@ export interface OutlineHeading {
   hashEnd: number
   /** Where folding this Node starts, or null when it has nothing beneath it. */
   foldFrom: number | null
-  /** Where folding this Node ends: the next same-or-higher heading, or the end. */
+  /**
+   * Where folding this Node ends: just after the last character of its subtree,
+   * before the line break in front of the next heading. Keeping that break out
+   * of the fold is what leaves the next heading on its own line.
+   */
   foldTo: number
 }
 
@@ -510,23 +514,28 @@ export function outlineHeadings(source: string): OutlineHeading[] {
       foldTo: source.length
     }
   })
-  const afterHeadings = headings.map((entry) => {
-    const line = lines[entry.index]!
-    return line.start + line.text.length + line.ending.length
-  })
+  // The text end of the line immediately before `lineIndex`, so the break that
+  // starts the next heading is not part of the fold.
+  const textEndBefore = (lineIndex: number): number => {
+    const previous = lines[lineIndex - 1]
+    return previous === undefined ? 0 : previous.start + previous.text.length
+  }
 
   // The nearest same-or-higher heading after this one closes its subtree.
   const open: number[] = []
   outline.forEach((heading, index) => {
     while (open.length > 0 && outline[open[open.length - 1]!]!.level >= heading.level) {
-      outline[open.pop()!]!.foldTo = heading.from
+      outline[open.pop()!]!.foldTo = textEndBefore(headings[index]!.index)
     }
     open.push(index)
   })
 
+  // Headings still open when the document ends run to the last line of text.
+  for (const index of open) outline[index]!.foldTo = textEndBefore(lines.length)
+
   outline.forEach((heading, index) => {
     // An empty newline is not a subtree: fold only when something is hidden.
-    if (heading.foldTo > afterHeadings[index]!) heading.foldFrom = heading.lineEnd
+    if (heading.foldTo > heading.lineEnd) heading.foldFrom = heading.lineEnd
   })
 
   return outline

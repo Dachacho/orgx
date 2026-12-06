@@ -16,7 +16,7 @@ describe('outlineHeadings', () => {
         foldTo
       }))
     ).toEqual([
-      { level: 1, title: 'One', from: 6, lineEnd: 11, hashEnd: 7, foldFrom: 11, foldTo: 37 },
+      { level: 1, title: 'One', from: 6, lineEnd: 11, hashEnd: 7, foldFrom: 11, foldTo: 36 },
       {
         level: 2,
         title: 'Child',
@@ -24,9 +24,9 @@ describe('outlineHeadings', () => {
         lineEnd: 25,
         hashEnd: 19,
         foldFrom: 25,
-        foldTo: 37
+        foldTo: 36
       },
-      { level: 1, title: 'Two', from: 37, lineEnd: 42, hashEnd: 38, foldFrom: 42, foldTo: 48 }
+      { level: 1, title: 'Two', from: 37, lineEnd: 42, hashEnd: 38, foldFrom: 42, foldTo: 47 }
     ])
   })
 
@@ -70,7 +70,7 @@ describe('outlineHeadings', () => {
 
   it('keeps offsets right across CRLF line endings', () => {
     const [heading] = outlineHeadings('# One\r\nbody\r\n')
-    expect(heading).toMatchObject({ from: 0, lineEnd: 5, hashEnd: 1, foldFrom: 5, foldTo: 13 })
+    expect(heading).toMatchObject({ from: 0, lineEnd: 5, hashEnd: 1, foldFrom: 5, foldTo: 11 })
   })
 
   it('keeps an indented heading offset at the start of its line', () => {
