@@ -1,8 +1,10 @@
 import { expect, test, type Page } from '@playwright/test'
-import { readFileSync, rmSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import {
+  cleanupBoxes,
   editorText,
   harness,
+  launch,
   open,
   todayFile,
   typeInEditor,
@@ -12,19 +14,21 @@ import {
 const SOURCE = '# Project\nintro line\n## Child\ndeep line\n# Second\nlast line\n'
 
 const boxes: Harness[] = []
-test.afterEach(() => {
-  for (const box of boxes.splice(0)) rmSync(box.root, { recursive: true, force: true })
-})
+test.afterEach(() => cleanupBoxes(boxes))
 
-async function startDocument(box: Harness): Promise<{ app: Awaited<ReturnType<typeof open>>['app']; window: Page }> {
+const markers = '#editor .cm-foldGutter .fold-marker:visible'
+
+function marker(window: Page, index: number) {
+  return window.locator(markers).nth(index)
+}
+
+async function startDocument(
+  box: Harness
+): Promise<{ app: Awaited<ReturnType<typeof open>>['app']; window: Page }> {
   const opened = await open(box)
   await typeInEditor(opened.window, SOURCE)
   await expect.poll(() => readFileSync(todayFile(box.workspace), 'utf8')).toBe(SOURCE)
   return opened
-}
-
-function marker(window: Page, index: number) {
-  return window.locator('#editor .cm-foldGutter .fold-marker:visible').nth(index)
 }
 
 test('typing a heading or a body edits the Markdown buffer itself', async () => {
@@ -49,7 +53,7 @@ test('a heading has a fold marker, folding hides its subtree and unfolding resto
   const { app, window } = await startDocument(box)
 
   // Project (body + child), Child (body) and Second (body) all have subtrees.
-  await expect(window.locator('#editor .cm-foldGutter .fold-marker:visible')).toHaveCount(3)
+  await expect(window.locator(markers)).toHaveCount(3)
   await expect(marker(window, 0)).toHaveAttribute('data-folded', 'false')
 
   await marker(window, 0).click()
@@ -94,6 +98,36 @@ test('Alt+Left folds and Alt+Right unfolds the current subtree, caret included',
   await app.close()
 })
 
+test('nested folds survive their parent folding and unfolding', async () => {
+  const box = harness()
+  boxes.push(box)
+
+  const { app, window } = await startDocument(box)
+
+  await window.locator('#editor .cm-line', { hasText: 'deep line' }).click()
+  await window.keyboard.press('End')
+  await window.keyboard.press('Alt+ArrowLeft')
+  await expect.poll(() => editorText(window)).not.toContain('deep line')
+
+  await window.locator('#editor .cm-line', { hasText: '# Project' }).click()
+  await window.keyboard.press('Alt+ArrowLeft')
+  await expect.poll(() => editorText(window)).not.toContain('intro line')
+
+  await window.keyboard.press('Alt+ArrowRight')
+  await expect.poll(() => editorText(window)).toContain('intro line')
+  expect(await editorText(window)).toContain('## Child')
+
+  // The child was folded first, so the parent unfolding leaves it folded.
+  await expect(marker(window, 1)).toHaveAttribute('data-folded', 'true')
+  await expect.poll(() => editorText(window)).not.toContain('deep line')
+
+  await marker(window, 1).click()
+  await expect.poll(() => editorText(window)).toContain('deep line')
+  expect(readFileSync(todayFile(box.workspace), 'utf8')).toBe(SOURCE)
+
+  await app.close()
+})
+
 test('a fold does not survive a relaunch, because it was never in the file', async () => {
   const box = harness()
   boxes.push(box)
@@ -105,23 +139,25 @@ test('a fold does not survive a relaunch, because it was never in the file', asy
 
   const second = await open(box)
   expect(await editorText(second.window)).toContain('deep line')
-  await expect(second.window.locator('#editor .cm-foldGutter .fold-marker:visible').first()).toHaveAttribute(
-    'data-folded',
-    'false'
-  )
+  await expect(second.window.locator(markers).first()).toHaveAttribute('data-folded', 'false')
   await second.app.close()
 })
 
-test('the reveal line is present from the first paint and cannot be dismissed', async () => {
+test('the reveal line exists before the app is ready and cannot be dismissed', async () => {
   const box = harness()
   boxes.push(box)
 
-  const { app, window } = await open(box)
-  const reveal = window.locator('#reveal')
+  const app = await launch(box)
+  const window = await app.firstWindow()
 
+  await expect(window.locator('#reveal')).toBeAttached()
+  await window.waitForSelector('#app[data-ready="true"]')
+
+  const reveal = window.locator('#reveal')
   await expect(reveal).toBeVisible()
   await expect(reveal).toContainText('Fold')
   await expect(reveal).toContainText('Unfold')
+  await expect(reveal).not.toContainText('Undo')
   await expect(reveal).toHaveAttribute('data-reveal-context', 'outline')
 
   await window.keyboard.press('Escape')
@@ -130,22 +166,39 @@ test('the reveal line is present from the first paint and cannot be dismissed', 
   await app.close()
 })
 
-test('every command on the reveal line is reachable by its key', async () => {
+test('renders at 16 px on a 1.5 line height with a 55–80 character measure', async () => {
   const box = harness()
   boxes.push(box)
 
-  const { app, window } = await startDocument(box)
+  const { app, window } = await open(box)
 
-  // Fold and unfold are asserted above. Undo and redo are the other two
-  // commands CodeMirror makes available now, and the line promises both.
-  const undo = process.platform === 'darwin' ? 'Meta+z' : 'Control+z'
-  const redo = process.platform === 'darwin' ? 'Meta+Shift+z' : 'Control+Shift+z'
+  const metrics = await window.evaluate(() => {
+    const content = document.querySelector('#editor .cm-content')
+    const editor = document.querySelector('#editor')
+    if (!(content instanceof HTMLElement) || !(editor instanceof HTMLElement)) {
+      throw new Error('editor markup is missing')
+    }
 
-  await window.keyboard.press(undo)
-  await expect.poll(() => editorText(window)).not.toBe(SOURCE)
+    const style = getComputedStyle(content)
+    const canvas = document.createElement('canvas')
+    const context = canvas.getContext('2d')
+    if (context === null) throw new Error('no 2D canvas context')
+    context.font = `${style.fontSize} ${style.fontFamily}`
+    const characterWidth = context.measureText('0').width
 
-  await window.keyboard.press(redo)
-  await expect.poll(() => editorText(window)).toBe(SOURCE)
+    return {
+      fontSize: style.fontSize,
+      lineHeight: style.lineHeight,
+      measure: getComputedStyle(document.documentElement).getPropertyValue('--measure').trim(),
+      characters: editor.getBoundingClientRect().width / characterWidth
+    }
+  })
+
+  expect(metrics.fontSize).toBe('16px')
+  expect(metrics.lineHeight).toBe('24px')
+  expect(metrics.measure).toBe('68ch')
+  expect(metrics.characters).toBeGreaterThanOrEqual(55)
+  expect(metrics.characters).toBeLessThanOrEqual(80)
 
   await app.close()
 })

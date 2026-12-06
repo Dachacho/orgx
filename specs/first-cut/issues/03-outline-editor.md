@@ -37,7 +37,9 @@ Evidence, criterion by criterion:
 - a fold marker per heading, subtree hidden, exact restore — E2E counts one marker
   per heading with a subtree, clicks it, asserts the hidden lines are gone and the
   file is untouched, then unfolds. A heading with nothing beneath it has nothing to
-  hide and gets no marker: an empty marker would toggle nothing.
+  hide and gets no marker: an empty marker would toggle nothing. Nested folds are
+  covered too: folding a child then its parent, then unfolding the parent, leaves the
+  child folded.
 - one frame, no height animation — no `transition` or `@keyframes` in `style.css`,
   asserted by `test/unit/typography.test.ts`.
 - fold state per session, never in the file — folds live in CodeMirror's `EditorState`;
@@ -46,17 +48,18 @@ Evidence, criterion by criterion:
   and switches on `focusin`; `test/unit/reveal.test.ts` drives outline → overlay →
   outline. No overlay ships in this ticket, so `data-reveal-zone` is the seam tickets
   07 and 10 attach to.
-- present on first paint, never dismissible — E2E asserts it is visible before a
-  keystroke, names Fold and Unfold, and survives `Escape`.
-- every command reachable by its key — E2E folds with `Alt+Left`, unfolds with
-  `Alt+Right`, and undoes/redoes with `Cmd/Ctrl+Z` and `Cmd/Ctrl+Shift+Z`; that is
-  every command the line lists.
-- typography — one stylesheet config: 16 px, 1.5, `--measure: 68ch`, asserted in
-  `test/unit/typography.test.ts`.
+- present on first paint, never dismissible — E2E finds the line attached before
+  `#app[data-ready]`, then visible, naming Fold and Unfold and surviving `Escape`.
+- every command reachable by its key — the line lists exactly Fold and Unfold; E2E
+  folds with `Alt+Left` and unfolds with `Alt+Right`.
+- typography — one stylesheet config: 16 px for all text, 1.5 line height,
+  `--measure: 68ch`. `test/unit/typography.test.ts` asserts each value appears once;
+  E2E asserts the rendered 16 px / 24 px computed style and a 55–80 character measure.
 
 Caret restore is explicit: the fold range and the selection inside it are remembered
-in a state field, mapped through later edits, and restored on unfold. Ticket 01's E2E
-suite now drives `.cm-content` instead of `textarea`. Undo is enabled because a normal
-text editor has it; ticket 04 owns history that spans structural operations and
-survives a restart.
+in a state field, mapped through later edits, and restored on unfold. It is restored
+only while the caret is still where folding left it, so unfolding by a marker click
+after the person has moved on does not yank the caret back. Ticket 01's E2E suite now
+drives `.cm-content` instead of `textarea`. Undo is ticket 04's: this ticket leaves
+history out rather than ship a half-promise in the line.
 

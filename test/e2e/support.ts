@@ -1,5 +1,5 @@
 import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { cleanEnv } from '../../scripts/env.mjs'
@@ -95,4 +95,9 @@ export async function typeInEditor(window: Page, text: string): Promise<void> {
 export function rememberWorkspace(box: Harness, path: string): void {
   mkdirSync(box.userData, { recursive: true })
   writeFileSync(join(box.userData, 'config.json'), JSON.stringify({ workspacePath: path }))
+}
+
+/** Remove every temporary harness a spec created. */
+export function cleanupBoxes(boxes: Harness[]): void {
+  for (const box of boxes.splice(0)) rmSync(box.root, { recursive: true, force: true })
 }

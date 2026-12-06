@@ -87,7 +87,7 @@ const hiddenSelections = StateField.define<readonly HiddenSelection[]>({
   }
 })
 
-function foldRangeOf(heading: OutlineHeading): FoldRange | null {
+function foldableRange(heading: OutlineHeading): FoldRange | null {
   if (heading.foldFrom === null || heading.foldTo <= heading.foldFrom) return null
   return { from: heading.foldFrom, to: heading.foldTo }
 }
@@ -106,8 +106,8 @@ function headingOnLine(state: EditorState, lineStart: number): OutlineHeading | 
   return state.field(outlineField).find((heading) => heading.from === lineStart) ?? null
 }
 
-function foldedRangeOf(state: EditorState, heading: OutlineHeading): FoldRange | null {
-  const target = foldRangeOf(heading)
+function foldedRange(state: EditorState, heading: OutlineHeading): FoldRange | null {
+  const target = foldableRange(heading)
   if (target === null) return null
 
   let found: FoldRange | null = null
@@ -118,29 +118,40 @@ function foldedRangeOf(state: EditorState, heading: OutlineHeading): FoldRange |
 }
 
 function fold(view: EditorView, heading: OutlineHeading): boolean {
-  const range = foldRangeOf(heading)
-  if (range === null || foldedRangeOf(view.state, heading) !== null) return true
-  view.dispatch({ effects: foldEffect.of(range) })
+  const range = foldableRange(heading)
+  if (range === null || foldedRange(view.state, heading) !== null) return true
+
+  const selection = view.state.selection.main
+  const hidesCaret = within(selection.anchor, range) || within(selection.head, range)
+  view.dispatch({
+    effects: foldEffect.of(range),
+    // The caret is on the heading from now on; unfolding puts it back.
+    ...(hidesCaret ? { selection: { anchor: range.from } } : {})
+  })
   return true
 }
 
 function unfold(view: EditorView, heading: OutlineHeading): boolean {
-  const range = foldedRangeOf(view.state, heading)
+  const range = foldedRange(view.state, heading)
   if (range === null) return true
 
+  const selection = view.state.selection.main
   const saved = view.state
     .field(hiddenSelections)
-    .find((selection) => sameRange(selection, range))
+    .find((entry) => sameRange(entry, range))
+  // Only put the caret back when folding is what moved it. If the person has
+  // moved on since, unfolding must not yank it back into the subtree.
+  const restore = saved !== undefined && selection.empty && selection.head === range.from
 
   view.dispatch({
     effects: unfoldEffect.of(range),
-    ...(saved === undefined ? {} : { selection: { anchor: saved.anchor, head: saved.head } })
+    ...(restore ? { selection: { anchor: saved.anchor, head: saved.head } } : {})
   })
   return true
 }
 
 function toggle(view: EditorView, heading: OutlineHeading): boolean {
-  return foldedRangeOf(view.state, heading) === null
+  return foldedRange(view.state, heading) === null
     ? fold(view, heading)
     : unfold(view, heading)
 }
@@ -180,7 +191,7 @@ const folding: Extension = [
   hiddenSelections,
   foldService.of((state, lineStart) => {
     const heading = headingOnLine(state, lineStart)
-    return heading === null ? null : foldRangeOf(heading)
+    return heading === null ? null : foldableRange(heading)
   }),
   foldGutter({
     markerDOM: foldMarker,

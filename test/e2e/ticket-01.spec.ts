@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test'
-import { mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
+  cleanupBoxes,
   countLines,
   editorText,
   harness,
@@ -13,9 +14,7 @@ import {
 } from './support'
 
 const boxes: Harness[] = []
-test.afterEach(() => {
-  for (const box of boxes.splice(0)) rmSync(box.root, { recursive: true, force: true })
-})
+test.afterEach(() => cleanupBoxes(boxes))
 
 test('first launch asks for a folder and opens today with the caret live', async () => {
   const box = harness()

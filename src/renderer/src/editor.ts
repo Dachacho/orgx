@@ -1,4 +1,4 @@
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
+import { defaultKeymap } from '@codemirror/commands'
 import { EditorState } from '@codemirror/state'
 import { EditorView, keymap } from '@codemirror/view'
 import { foldKeymap, outlineExtensions } from './outline'
@@ -10,10 +10,8 @@ export interface OutlineEditorOptions {
 }
 
 export interface OutlineEditor {
-  view: EditorView
   /** Put the caret at the end of the buffer and give the editor focus. */
   focusEnd: () => void
-  destroy: () => void
 }
 
 /**
@@ -27,8 +25,7 @@ export function createOutlineEditor(options: OutlineEditorOptions): OutlineEdito
     state: EditorState.create({
       doc: options.doc,
       extensions: [
-        history(),
-        keymap.of([...foldKeymap, ...historyKeymap, ...defaultKeymap]),
+        keymap.of([...foldKeymap, ...defaultKeymap]),
         EditorView.lineWrapping,
         EditorView.contentAttributes.of({
           spellcheck: 'false',
@@ -45,14 +42,12 @@ export function createOutlineEditor(options: OutlineEditorOptions): OutlineEdito
   })
 
   return {
-    view,
     focusEnd: () => {
       view.dispatch({
         selection: { anchor: view.state.doc.length },
         scrollIntoView: true
       })
       view.focus()
-    },
-    destroy: () => view.destroy()
+    }
   }
 }
