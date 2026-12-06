@@ -9,7 +9,7 @@ One keyboard-driven list of every dated or TODO Node in the workspace, grouped i
 
 ## Why
 
-"A date you can set but never see is write-only." This is the reason the task model exists ([01 §5](../../../research/01-org-mode-features.md)). Every modern tool is weak here ([02 §4](../../../research/02-modern-tools-features.md)).
+"A date you can set but never see is write-only." This is the reason the task model exists (research note 01 §5). Every modern tool is weak here (research note 02 §4).
 
 ## Acceptance
 

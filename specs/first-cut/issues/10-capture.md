@@ -9,7 +9,7 @@ A one-line overlay that appends a Node to today's Document from anywhere, and as
 
 ## Why
 
-Capture should cost nothing but typing, and the reward is closure — a note plus its next action — not the capture itself ([08 §7](../../../research/08-return-loop.md)). Asking for one field, only when it is implied, is the difference between that and a form.
+Capture should cost nothing but typing, and the reward is closure — a note plus its next action — not the capture itself (research note 08 §7). Asking for one field, only when it is implied, is the difference between that and a form.
 
 ## Acceptance
 

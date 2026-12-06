@@ -9,7 +9,7 @@ Writes that are atomic and durable, a debounce with a maximum interval, and an i
 
 ## Why
 
-The abandonment research says silent divergence between screen and disk is the most damaging failure a notes app can have ([03 §B](../../../research/03-first-run-and-abandonment.md)). The mechanism is specified in [07](../../../research/07-save-and-trust.md).
+The abandonment research says silent divergence between screen and disk is the most damaging failure a notes app can have (research note 03 §B). The mechanism is specified in research note 07.
 
 ## Acceptance
 

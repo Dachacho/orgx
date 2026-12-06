@@ -9,7 +9,7 @@ A first run with exactly one decision, and a `welcome.md` that is real, editable
 
 ## Why
 
-Friction decides who starts; trust decides who stays ([03](../../../research/03-first-run-and-abandonment.md)). A tutorial that is content the user can edit, rather than a modal, is the pattern four unrelated tools converged on.
+Friction decides who starts; trust decides who stays (research note 03). A tutorial that is content the user can edit, rather than a modal, is the pattern four unrelated tools converged on.
 
 ## Acceptance
 

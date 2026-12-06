@@ -9,7 +9,7 @@ Full-text search across the workspace, a recents list, and a fuzzy document swit
 
 ## Why
 
-The journal swamp is a retrieval failure, not an organisation failure ([08 §3.3](../../../research/08-return-loop.md)). Retrieval is the load-bearing feature of the whole product.
+The journal swamp is a retrieval failure, not an organisation failure (research note 08 §3.3). Retrieval is the load-bearing feature of the whole product.
 
 ## Acceptance
 

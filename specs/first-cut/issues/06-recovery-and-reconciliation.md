@@ -9,7 +9,7 @@ A recovery copy outside the workspace, tiered local history, a guard against ove
 
 ## Why
 
-"Crashed and everything is gone" and "I don't know which version is real" are the two feelings that end a notes app. Both are covered by [07](../../../research/07-save-and-trust.md) guarantees G3, G5 and G8.
+"Crashed and everything is gone" and "I don't know which version is real" are the two feelings that end a notes app. Both are covered by research note 07 guarantees G3, G5 and G8.
 
 ## Acceptance
 

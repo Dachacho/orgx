@@ -9,7 +9,7 @@ Depends on: 02, 03
 
 ## Why
 
-Task state as plain text on a Node is the gap nobody in the Markdown world fills well ([02 §5, Gap 3](../../../research/02-modern-tools-features.md)). One date, not two, keeps the first cut to one question per task.
+Task state as plain text on a Node is the gap nobody in the Markdown world fills well (research note 02 §5, Gap 3). One date, not two, keeps the first cut to one question per task.
 
 ## Acceptance
 

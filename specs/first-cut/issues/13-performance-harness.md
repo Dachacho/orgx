@@ -9,7 +9,7 @@ Instrumentation that measures keystroke latency, fold time, search time and star
 
 ## Why
 
-The feel budgets in the spec are only real if something checks them ([06](../../../research/06-editing-feel.md)). Optimising p95 rather than the median is the whole point.
+The feel budgets in the spec are only real if something checks them (research note 06). Optimising p95 rather than the median is the whole point.
 
 ## Acceptance
 

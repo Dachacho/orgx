@@ -9,7 +9,7 @@ CodeMirror 6 editing a document, with Nodes rendered as an outline: a fold marke
 
 ## Why
 
-The editor is the product ([ADR 0002](../../../docs/adr/0002-web-ui-in-an-electron-shell.md)), and the reveal line is the only disclosure mechanism the evidence supports ([03 §C](../../../research/03-first-run-and-abandonment.md)).
+The editor is the product ([ADR 0002](../../../docs/adr/0002-web-ui-in-an-electron-shell.md)), and the reveal line is the only disclosure mechanism the evidence supports (research note 03 §C).
 
 ## Acceptance
 
