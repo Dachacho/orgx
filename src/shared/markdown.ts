@@ -2,26 +2,30 @@
  * The Markdown document model: a file becomes a tree of Nodes, and back.
  *
  * The model never normalises anything it did not have to understand. Every
- * byte the parser consumed is kept on the Node it belongs to, so
- * `serialise(parse(source)) === source` for any file, edited by the app or
- * not. Bodies are opaque Markdown; only headings and the property lines
- * directly beneath them are interpreted.
+ * byte the parser consumed is kept on the Node it belongs to, so a file the
+ * app has not edited round-trips byte for byte. Bodies are opaque Markdown;
+ * only headings and the property lines directly beneath them are interpreted.
  */
 
 export type HeadingLevel = 1 | 2 | 3 | 4 | 5 | 6
 
 export type NodeState = 'TODO' | 'DONE'
 
+/** Exactly the terminators `splitLines` can produce, or none at end of file. */
+export type LineEnding = '\n' | '\r\n' | '\r' | ''
+
 /** A `key:: value` line directly beneath a heading. */
 export interface Property {
+  /** Up to three spaces of indentation before the key. */
+  indent: string
   /** Text before `::`. */
   key: string
   /** Whitespace between `::` and `value`, byte-exact. */
   separator: string
   /** Everything after the separator, byte-exact. Trim before comparing. */
   value: string
-  /** The line's terminator: `\n`, `\r\n`, `\r`, or `''` at end of file. */
-  ending: string
+  /** The line's terminator. */
+  ending: LineEnding
 }
 
 /**
@@ -39,8 +43,8 @@ export interface HeadingFormat {
   trailing: string
   /** An optional ATX closing sequence, including the whitespace before it. */
   closing: string
-  /** The line's terminator: `\n`, `\r\n`, `\r`, or `''` at end of file. */
-  ending: string
+  /** The line's terminator. */
+  ending: LineEnding
 }
 
 /** A heading and its body, up to the next heading of the same or higher level. */
@@ -81,7 +85,7 @@ export interface DuplicateId {
 
 interface Line {
   text: string
-  ending: string
+  ending: LineEnding
 }
 
 interface ParsedHeading {
@@ -91,8 +95,19 @@ interface ParsedHeading {
   format: HeadingFormat
 }
 
+interface HeadingAt {
+  index: number
+  heading: ParsedHeading
+}
+
+/** A construct that runs across lines and hides headings until it closes. */
+type OpenBlock =
+  | { kind: 'fence'; character: string; length: number }
+  | { kind: 'html'; ends: (text: string) => boolean }
+
 const HEADING = /^( {0,3})(#{1,6})(?:([ \t]+)(.*))?$/
-const PROPERTY = /^([A-Za-z][A-Za-z0-9_-]*)::([ \t]*)(.*)$/
+const HEADING_LEVELS: readonly HeadingLevel[] = [1, 2, 3, 4, 5, 6]
+const PROPERTY = /^( {0,3})([^:\s]+)::([ \t]*)(.*)$/
 const CLOSING = /([ \t]+)(#+)[ \t]*$/
 const STATE = /^(TODO|DONE)(?=[ \t]|$)/
 const TRAILING = /([ \t]+)$/
@@ -100,6 +115,72 @@ const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/
 const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/
 const FRONT_MATTER_START = /^---[ \t]*$/
 const FRONT_MATTER_END = /^(?:---|\.\.\.)[ \t]*$/
+
+// CommonMark's block-level HTML tag names. A line opening one of these starts
+// an HTML block, which runs until a blank line.
+const HTML_BLOCK_TAGS = new Set([
+  'address',
+  'article',
+  'aside',
+  'base',
+  'basefont',
+  'blockquote',
+  'body',
+  'caption',
+  'center',
+  'col',
+  'colgroup',
+  'dd',
+  'details',
+  'dialog',
+  'dir',
+  'div',
+  'dl',
+  'dt',
+  'fieldset',
+  'figcaption',
+  'figure',
+  'footer',
+  'form',
+  'frame',
+  'frameset',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'head',
+  'header',
+  'hr',
+  'html',
+  'iframe',
+  'legend',
+  'li',
+  'link',
+  'main',
+  'menu',
+  'menuitem',
+  'nav',
+  'noframes',
+  'ol',
+  'optgroup',
+  'option',
+  'p',
+  'param',
+  'section',
+  'summary',
+  'table',
+  'tbody',
+  'td',
+  'tfoot',
+  'th',
+  'thead',
+  'title',
+  'tr',
+  'track',
+  'ul'
+])
 
 /** Split into lines without losing which terminator each line used. */
 function splitLines(source: string): Line[] {
@@ -141,46 +222,102 @@ function frontMatterEnd(lines: readonly Line[]): number {
   return 0
 }
 
-/** Heading line indices that are outside front matter and fenced code. */
-function headingLines(lines: readonly Line[], from: number): number[] {
-  const headings: number[] = []
-  let fence: { character: string; length: number } | null = null
+function openingFence(text: string): OpenBlock | null {
+  const match = FENCE_OPEN.exec(text)
+  if (!match) return null
+
+  const marker = match[1]!
+  const info = match[2]!
+  // A backtick fence's info string may not contain a backtick.
+  if (marker[0] === '`' && info.includes('`')) return null
+
+  return { kind: 'fence', character: marker[0]!, length: marker.length }
+}
+
+function openingHtmlBlock(text: string): OpenBlock | null {
+  if (/^ {0,3}<(?:script|pre|style|textarea)(?:[ \t>]|$)/i.test(text)) {
+    return {
+      kind: 'html',
+      ends: (line) => /<\/(?:script|pre|style|textarea)>/i.test(line)
+    }
+  }
+
+  if (/^ {0,3}<!--/.test(text)) {
+    return { kind: 'html', ends: (line) => line.includes('-->') }
+  }
+
+  if (/^ {0,3}<\?/.test(text)) {
+    return { kind: 'html', ends: (line) => line.includes('?>') }
+  }
+
+  if (/^ {0,3}<!\[CDATA\[/.test(text)) {
+    return { kind: 'html', ends: (line) => line.includes(']]>') }
+  }
+
+  if (/^ {0,3}<![A-Z]/.test(text)) {
+    return { kind: 'html', ends: (line) => line.includes('>') }
+  }
+
+  const tag = /^ {0,3}<\/?([A-Za-z][A-Za-z0-9-]*)(?:[ \t]|\/?>|$)/.exec(text)
+  if (tag && HTML_BLOCK_TAGS.has(tag[1]!.toLowerCase())) {
+    return { kind: 'html', ends: (line) => line.trim() === '' }
+  }
+
+  // Any complete tag alone on a line opens a block too.
+  if (/^ {0,3}<\/?[A-Za-z][A-Za-z0-9-]*(?:\s+[^<>]*)?\/?>\s*$/.test(text)) {
+    return { kind: 'html', ends: (line) => line.trim() === '' }
+  }
+
+  return null
+}
+
+/**
+ * Headings that are real structure: outside front matter, fenced code and
+ * HTML blocks. Each heading line is matched once, and its parse travels with it.
+ */
+function structuralHeadings(lines: readonly Line[], from: number): HeadingAt[] {
+  const headings: HeadingAt[] = []
+  let block: OpenBlock | null = null
 
   for (let index = from; index < lines.length; index += 1) {
-    const text = lines[index]!.text
+    const line = lines[index]!
+    const text = line.text
 
-    if (fence) {
+    if (block?.kind === 'fence') {
       const close = FENCE_CLOSE.exec(text)
-      if (
-        close &&
-        close[1]![0] === fence.character &&
-        close[1]!.length >= fence.length
-      ) {
-        fence = null
+      if (close && close[1]![0] === block.character && close[1]!.length >= block.length) {
+        block = null
       }
       continue
     }
 
-    const open = FENCE_OPEN.exec(text)
-    if (open) {
-      const marker = open[1]!
-      const info = open[2]!
-      // A backtick fence's info string may not contain a backtick.
-      if (!(marker[0] === '`' && info.includes('`'))) {
-        fence = { character: marker[0]!, length: marker.length }
-        continue
-      }
+    if (block?.kind === 'html') {
+      if (block.ends(text)) block = null
+      continue
     }
 
-    if (HEADING.test(text)) headings.push(index)
+    const opening = openingFence(text) ?? openingHtmlBlock(text)
+    if (opening) {
+      // A one-line HTML block never persists; a fence always runs to its close.
+      const oneLine = opening.kind === 'html' && opening.ends(text)
+      if (!oneLine) block = opening
+      continue
+    }
+
+    const heading = parseHeadingLine(line)
+    if (heading) headings.push({ index, heading })
   }
 
   return headings
 }
 
-function parseHeading(line: Line): ParsedHeading {
-  const match = HEADING.exec(line.text)!
-  const level = match[2]!.length as HeadingLevel
+function parseHeadingLine(line: Line): ParsedHeading | null {
+  const match = HEADING.exec(line.text)
+  if (!match) return null
+
+  const level = HEADING_LEVELS[match[2]!.length - 1]
+  if (level === undefined) return null
+
   const separator = match[3] ?? ''
   let rest = match[4] ?? ''
 
@@ -195,12 +332,15 @@ function parseHeading(line: Line): ParsedHeading {
   let stateSeparator = ''
   const stateMatch = STATE.exec(rest)
   if (stateMatch) {
-    state = stateMatch[1] as NodeState
-    rest = rest.slice(stateMatch[0].length)
-    const whitespace = /^[ \t]+/.exec(rest)
-    if (whitespace) {
-      stateSeparator = whitespace[0]
-      rest = rest.slice(stateSeparator.length)
+    const stateToken = stateMatch[1]
+    if (stateToken === 'TODO' || stateToken === 'DONE') {
+      state = stateToken
+      rest = rest.slice(stateMatch[0].length)
+      const whitespace = /^[ \t]+/.exec(rest)
+      if (whitespace) {
+        stateSeparator = whitespace[0]
+        rest = rest.slice(stateSeparator.length)
+      }
     }
   }
 
@@ -233,15 +373,20 @@ function parseProperty(line: Line): Property | null {
   if (!match) return null
 
   return {
-    key: match[1]!,
-    separator: match[2]!,
-    value: match[3]!,
+    indent: match[1]!,
+    key: match[2]!,
+    separator: match[3]!,
+    value: match[4]!,
     ending: line.ending
   }
 }
 
-function parseNode(lines: readonly Line[], start: number, end: number): Node {
-  const heading = parseHeading(lines[start]!)
+function parseNode(
+  lines: readonly Line[],
+  start: number,
+  end: number,
+  heading: ParsedHeading
+): Node {
   const properties: Property[] = []
   let cursor = start + 1
 
@@ -270,16 +415,16 @@ function parseNode(lines: readonly Line[], start: number, end: number): Node {
 export function parse(source: string): MarkdownDocument {
   const lines = splitLines(source)
   const contentStart = frontMatterEnd(lines)
-  const headingIndices = headingLines(lines, contentStart)
-  const preambleEnd = headingIndices[0] ?? lines.length
+  const headings = structuralHeadings(lines, contentStart)
+  const preambleEnd = headings[0]?.index ?? lines.length
   const preamble = sourceOf(lines.slice(0, preambleEnd))
 
   const roots: Node[] = []
   const stack: Node[] = []
 
-  headingIndices.forEach((start, position) => {
-    const end = headingIndices[position + 1] ?? lines.length
-    const node = parseNode(lines, start, end)
+  headings.forEach((entry, position) => {
+    const end = headings[position + 1]?.index ?? lines.length
+    const node = parseNode(lines, entry.index, end, entry.heading)
 
     while (stack.length > 0 && stack[stack.length - 1]!.level >= node.level) {
       stack.pop()
@@ -308,7 +453,10 @@ function serialiseNode(node: Node): string {
     node.format.closing +
     node.format.ending
   const properties = node.properties
-    .map((property) => `${property.key}::${property.separator}${property.value}${property.ending}`)
+    .map(
+      (property) =>
+        `${property.indent}${property.key}::${property.separator}${property.value}${property.ending}`
+    )
     .join('')
   const children = node.children.map(serialiseNode).join('')
 

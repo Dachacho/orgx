@@ -105,6 +105,13 @@ describe('parse', () => {
     expect(document.nodes[0]?.body).toBe('\nkey:: body\n')
   })
 
+  it('keeps scanning for properties past an unusual key', () => {
+    const node = parse('# Node\n2fa:: x\n  id:: shared\n').nodes[0]
+
+    expect(node?.properties.map((property) => property.key)).toEqual(['2fa', 'id'])
+    expect(node?.properties[1]).toMatchObject({ indent: '  ', key: 'id', value: 'shared' })
+  })
+
   it('strips an ATX closing sequence from the title', () => {
     expect(parse('## Title ##\n').nodes[0]?.title).toBe('Title')
   })
@@ -137,6 +144,12 @@ describe('parse', () => {
     expect(frontMatter.nodes.map((node) => node.title)).toEqual(['Node'])
   })
 
+  it('never makes a Node out of a heading-looking line inside an HTML block', () => {
+    const document = parse('<div>\n# Not a node\n</div>\n\n# Node\n')
+
+    expect(document.nodes.map((node) => node.title)).toEqual(['Node'])
+  })
+
   it('keeps a property-looking line inside a fence as body', () => {
     const document = parse('# Node\n\n```\nkey:: body\n```\n')
     const node = document.nodes[0]
@@ -159,6 +172,13 @@ describe('parse', () => {
     expect(document.nodes[0]?.body).toBe('\nSetext\n======\n')
   })
 
+  it('keeps a leading setext heading in the preamble', () => {
+    const document = parse('Setext\n======\n\n# ATX\n')
+
+    expect(document.preamble).toBe('Setext\n======\n\n')
+    expect(document.nodes.map((node) => node.title)).toEqual(['ATX'])
+  })
+
   it('keeps the terminator out of a CRLF heading and body', () => {
     const document = parse('# Title\r\nbody\r\n')
 
@@ -172,7 +192,7 @@ describe('parse', () => {
 })
 
 describe('findDuplicateIds', () => {
-  const document = (source: string) => ({ path: 'doc.md', document: parse(source) })
+  const document = (source: string, path = 'doc.md') => ({ path, document: parse(source) })
 
   it('reports an id that appears in more than one Node', () => {
     const reports = findDuplicateIds([
@@ -202,14 +222,23 @@ describe('findDuplicateIds', () => {
 
   it('reports each document a duplicated id appears in', () => {
     const reports = findDuplicateIds([
-      { path: 'daily/2026-12-07.md', document: parse('# One\nid:: shared\n') },
-      { path: 'projects/orgx.md', document: parse('# Two\nid:: shared\n') }
+      document('# One\nid:: shared\n', 'daily/2026-12-07.md'),
+      document('# Two\nid:: shared\n', 'projects/orgx.md')
     ])
 
     expect(reports[0]?.occurrences.map((occurrence) => occurrence.path)).toEqual([
       'daily/2026-12-07.md',
       'projects/orgx.md'
     ])
+  })
+
+  it('does not let an unusual property key hide a later id', () => {
+    const reports = findDuplicateIds([
+      document('# One\n2fa:: x\nid:: shared\n', 'one.md'),
+      document('# Two\n  id:: shared\n', 'two.md')
+    ])
+
+    expect(reports.map((report) => report.id)).toEqual(['shared'])
   })
 
   it('ignores empty ids', () => {
