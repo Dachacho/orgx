@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+out/
+build/
+coverage/
+*.tsbuildinfo
+
+# Environment
+.env
+.env.*
+
+# Logs
+*.log
+
+# OS and editor noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+!.vscode/extensions.json
+
+# The agent's working folder: research, specs, tickets, reviews. Local only.
+# Durable decisions live in docs/adr and GLOSSARY.md, which are tracked.
+.scratch/

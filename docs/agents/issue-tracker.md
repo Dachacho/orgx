@@ -2,6 +2,8 @@
 
 Issues and specs for this repo live as markdown files in `.scratch/`.
 
+`.scratch/` is gitignored. It is the workshop, not the deliverable: a clone gets the code, `GLOSSARY.md` and `docs/adr/`, and no open tickets. Anything durable belongs in an ADR, not in a ticket.
+
 ## Conventions
 
 - One feature per directory: `.scratch/<feature-slug>/`
