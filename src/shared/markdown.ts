@@ -227,6 +227,11 @@ function sourceOf(lines: readonly Line[]): string {
   return result
 }
 
+/** Offset just after a line's text, before its terminator. */
+function textEnd(line: Line): number {
+  return line.start + line.text.length
+}
+
 /** The number of lines in the leading front matter block, if it is closed. */
 function frontMatterEnd(lines: readonly Line[]): number {
   if (lines.length === 0 || !FRONT_MATTER_START.test(lines[0]!.text)) return 0
@@ -485,9 +490,9 @@ export interface OutlineHeading {
   /** Where folding this Node starts, or null when it has nothing beneath it. */
   foldFrom: number | null
   /**
-   * Where folding this Node ends: just after the last character of its subtree,
-   * before the line break in front of the next heading. Keeping that break out
-   * of the fold is what leaves the next heading on its own line.
+   * Where folding this Node ends: the end of the last line in its subtree,
+   * excluding that line's terminator. The terminator stays outside the fold so
+   * the next heading keeps its own line; blank lines before it fold away.
    */
   foldTo: number
 }
@@ -508,18 +513,16 @@ export function outlineHeadings(source: string): OutlineHeading[] {
       state: entry.heading.state,
       title: entry.heading.title,
       from: line.start,
-      lineEnd: line.start + line.text.length,
+      lineEnd: textEnd(line),
       hashEnd: line.start + entry.heading.format.indent.length + entry.heading.level,
       foldFrom: null as number | null,
-      foldTo: source.length
+      foldTo: textEnd(line)
     }
   })
   // The text end of the line immediately before `lineIndex`, so the break that
-  // starts the next heading is not part of the fold.
-  const textEndBefore = (lineIndex: number): number => {
-    const previous = lines[lineIndex - 1]
-    return previous === undefined ? 0 : previous.start + previous.text.length
-  }
+  // starts the next heading is not part of the fold. The caller only passes a
+  // closing heading's index, which is never 0.
+  const textEndBefore = (lineIndex: number): number => textEnd(lines[lineIndex - 1]!)
 
   // The nearest same-or-higher heading after this one closes its subtree.
   const open: number[] = []

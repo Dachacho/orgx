@@ -39,7 +39,9 @@ Evidence, criterion by criterion:
   file is untouched, then unfolds. A heading with nothing beneath it has nothing to
   hide and gets no marker: an empty marker would toggle nothing. Nested folds are
   covered too: folding a child then its parent, then unfolding the parent, leaves the
-  child folded.
+  child folded. A fold stops before the next heading's line break, so a sibling stays
+  on its own line; containment still runs to the next heading, so `Alt+Left` works on
+  blank lines and at the end of the buffer.
 - one frame, no height animation — no `transition` or `@keyframes` in `style.css`,
   asserted by `test/unit/typography.test.ts`.
 - fold state per session, never in the file — folds live in CodeMirror's `EditorState`;

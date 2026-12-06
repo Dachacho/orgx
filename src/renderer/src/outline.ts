@@ -94,11 +94,19 @@ function foldableRange(heading: OutlineHeading): FoldRange | null {
 
 /** The Node the caret is in: the last heading at or before it that still contains it. */
 function currentNode(state: EditorState, position: number): OutlineHeading | null {
+  const headings = state.field(outlineField)
   let found: OutlineHeading | null = null
-  for (const heading of state.field(outlineField)) {
+
+  for (let index = 0; index < headings.length; index += 1) {
+    const heading = headings[index]!
     if (heading.from > position) break
-    if (heading.foldTo >= position) found = heading
+    // A Node runs to the next heading of any level, or to the end of the
+    // buffer. `foldTo` stops before the final line break, so it cannot be the
+    // containment bound: a caret on the last empty line would fall outside.
+    const end = headings[index + 1]?.from ?? state.doc.length
+    if (end >= position) found = heading
   }
+
   return found
 }
 

@@ -35,6 +35,11 @@ describe('outlineHeadings', () => {
     expect(parent?.foldTo).toBe(child?.foldTo)
   })
 
+  it('folds a body that is only a blank line', () => {
+    const [heading] = outlineHeadings('# A\n\n# B\n')
+    expect(heading).toMatchObject({ foldFrom: 3, foldTo: 4 })
+  })
+
   it('gives a heading with nothing beneath it no fold', () => {
     const [first, second] = outlineHeadings('# A\n# B\ntail\n')
     expect(first?.foldFrom).toBeNull()

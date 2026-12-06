@@ -62,8 +62,9 @@ test('a heading has a fold marker, folding hides its subtree and unfolding resto
   expect(await editorText(window)).not.toContain('intro line')
 
   const foldedLines = (await editorText(window)).split('\n')
-  expect(foldedLines.some((line) => line.startsWith('# Project') && line.endsWith('…'))).toBe(true)
-  expect(foldedLines).toContain('# Second')
+  const projectLine = foldedLines.findIndex((line) => line.startsWith('# Project'))
+  expect(projectLine).toBeGreaterThanOrEqual(0)
+  expect(foldedLines[projectLine + 1]).toBe('# Second')
 
   expect(await editorText(window)).toContain('last line')
 
@@ -73,6 +74,23 @@ test('a heading has a fold marker, folding hides its subtree and unfolding resto
   await marker(window, 0).click()
   await expect(marker(window, 0)).toHaveAttribute('data-folded', 'false')
   await expect.poll(() => editorText(window)).toContain('deep line')
+
+  await app.close()
+})
+
+test('the last Node folds with the caret at the end of the document', async () => {
+  const box = harness()
+  boxes.push(box)
+
+  const { app, window } = await startDocument(box)
+
+  // typeInEditor leaves the caret on the empty line after the final newline.
+  await window.keyboard.press('Alt+ArrowLeft')
+  await expect.poll(() => editorText(window)).not.toContain('last line')
+  expect(await editorText(window)).toContain('deep line')
+
+  await window.keyboard.press('Alt+ArrowRight')
+  await expect.poll(() => editorText(window)).toContain('last line')
 
   await app.close()
 })
@@ -98,6 +116,29 @@ test('Alt+Left folds and Alt+Right unfolds the current subtree, caret included',
   await expect
     .poll(() => readFileSync(todayFile(box.workspace), 'utf8'))
     .toContain('deep line!')
+
+  await app.close()
+})
+
+test('a caret on the blank line under a Node still folds that Node', async () => {
+  const box = harness()
+  boxes.push(box)
+
+  const source = '# Project\nintro line\n\n# Second\nlast line\n'
+  const { app, window } = await open(box)
+  await typeInEditor(window, source)
+  await expect.poll(() => readFileSync(todayFile(box.workspace), 'utf8')).toBe(source)
+
+  await window.locator('#editor .cm-line', { hasText: 'intro line' }).click()
+  await window.keyboard.press('End')
+  await window.keyboard.press('ArrowDown')
+  await window.keyboard.press('Alt+ArrowLeft')
+
+  await expect.poll(() => editorText(window)).not.toContain('intro line')
+  const lines = (await editorText(window)).split('\n')
+  const projectLine = lines.findIndex((line) => line.startsWith('# Project'))
+  expect(projectLine).toBeGreaterThanOrEqual(0)
+  expect(lines[projectLine + 1]).toBe('# Second')
 
   await app.close()
 })
