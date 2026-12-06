@@ -1,0 +1,88 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createConfigStore, formatDay, resolveDailyDocument } from '../../src/main/workspace'
+
+let root: string
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'orgx-workspace-'))
+})
+
+afterEach(() => {
+  rmSync(root, { recursive: true, force: true })
+})
+
+describe('formatDay', () => {
+  it('formats the local calendar day, zero-padded', () => {
+    expect(formatDay(new Date(2026, 0, 5, 9, 0, 0))).toBe('2026-01-05')
+    expect(formatDay(new Date(2026, 11, 7, 0, 0, 0))).toBe('2026-12-07')
+  })
+
+  it('uses the day the writer is living in, not the UTC day', () => {
+    // 00:30 and 23:30 local on the same date must both report that date.
+    expect(formatDay(new Date(2026, 11, 7, 0, 30, 0))).toBe('2026-12-07')
+    expect(formatDay(new Date(2026, 11, 7, 23, 30, 0))).toBe('2026-12-07')
+  })
+
+  it('rolls over exactly at local midnight', () => {
+    expect(formatDay(new Date(2026, 11, 7, 23, 59, 59))).toBe('2026-12-07')
+    expect(formatDay(new Date(2026, 11, 8, 0, 0, 0))).toBe('2026-12-08')
+  })
+})
+
+describe('resolveDailyDocument', () => {
+  it('puts YYYY-MM-DD.md at the workspace root', () => {
+    expect(resolveDailyDocument('/tmp/ws', new Date(2026, 11, 7, 12, 0, 0))).toBe(
+      '/tmp/ws/2026-12-07.md'
+    )
+  })
+
+  it('tolerates a trailing slash on the workspace root', () => {
+    expect(resolveDailyDocument('/tmp/ws/', new Date(2026, 11, 7, 12, 0, 0))).toBe(
+      '/tmp/ws/2026-12-07.md'
+    )
+  })
+})
+
+describe('createConfigStore', () => {
+  const configFile = () => join(root, 'app-config', 'config.json')
+
+  it('reads null when no workspace has been chosen yet', () => {
+    expect(createConfigStore(configFile()).read()).toBeNull()
+  })
+
+  it('round-trips a workspace path', () => {
+    const store = createConfigStore(configFile())
+    store.write('/tmp/notes')
+    expect(store.read()).toBe('/tmp/notes')
+    expect(createConfigStore(configFile()).read()).toBe('/tmp/notes')
+  })
+
+  it('stores the path as JSON outside the workspace', () => {
+    const workspace = join(root, 'workspace')
+    mkdirSync(workspace)
+    const store = createConfigStore(configFile())
+
+    store.write(workspace)
+
+    expect(JSON.parse(readFileSync(configFile(), 'utf8'))).toEqual({ workspacePath: workspace })
+    expect(readdirSync(workspace)).toEqual([])
+  })
+
+  it('treats unreadable or malformed config as "no workspace" instead of crashing', () => {
+    mkdirSync(join(root, 'app-config'))
+    for (const bad of ['not json', '{}', '{"workspacePath": 42}', 'null']) {
+      writeFileSync(configFile(), bad)
+      expect(createConfigStore(configFile()).read()).toBeNull()
+    }
+  })
+
+  it('clears the remembered workspace', () => {
+    const store = createConfigStore(configFile())
+    store.write('/tmp/notes')
+    store.clear()
+    expect(store.read()).toBeNull()
+  })
+})

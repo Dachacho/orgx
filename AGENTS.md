@@ -1,5 +1,14 @@
 # orgx
 
+## Commands
+
+- `npm run dev` — Electron window with renderer hot reload.
+- `npm run typecheck` — the three tsconfigs: node, web, e2e.
+- `npm test` — unit tests (vitest).
+- `npm run test:e2e` — builds, then drives the real app (Playwright + Electron).
+- `npm run check:startup` — asserts the launch budget with no debugger attached.
+- `npm run verify` — all of the above.
+
 ## Agent skills
 
 ### Issue tracker

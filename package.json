@@ -1,0 +1,28 @@
+{
+  "name": "orgx",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Open a folder, land in today's document, write.",
+  "main": "out/main/index.js",
+  "scripts": {
+    "dev": "node scripts/cli.mjs dev",
+    "build": "node scripts/cli.mjs build",
+    "start": "node scripts/cli.mjs preview",
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.e2e.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "npm run build && playwright test",
+    "check:startup": "node scripts/check-startup.mjs",
+    "verify": "npm run typecheck && npm test && npm run build && npm run test:e2e",
+    "verify:full": "npm run verify && npm run check:startup"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^26.6.11",
+    "electron": "^45.6.1",
+    "electron-vite": "^6.0.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}

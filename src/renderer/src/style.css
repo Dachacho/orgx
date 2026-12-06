@@ -1,0 +1,76 @@
+:root {
+  color-scheme: light dark;
+  --paper: #fbfaf7;
+  --ink: #22201d;
+  --dim: #8a8378;
+  --measure: 68ch;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #191817;
+    --ink: #e9e5de;
+    --dim: #7d766c;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: ui-serif, Georgia, 'Iowan Old Style', 'Times New Roman', serif;
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+#app {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 48px 32px 32px;
+}
+
+#notice {
+  max-width: var(--measure);
+  margin: 0 auto 16px;
+  color: var(--ink);
+  border-left: 3px solid var(--dim);
+  padding-left: 12px;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.875rem;
+}
+
+#notice[hidden] {
+  display: none;
+}
+
+main {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+  min-height: 0;
+}
+
+#editor {
+  width: 100%;
+  max-width: var(--measure);
+  height: 100%;
+  resize: none;
+  border: 0;
+  outline: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  tab-size: 2;
+}

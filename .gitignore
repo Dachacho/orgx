@@ -25,3 +25,7 @@ Thumbs.db
 # The agent's working folder: research, specs, tickets, reviews. Local only.
 # Durable decisions live in docs/adr and GLOSSARY.md, which are tracked.
 .scratch/
+
+# Test artifacts
+test-results/
+playwright-report/
