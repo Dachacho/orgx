@@ -7,9 +7,22 @@
  * only headings and the property lines directly beneath them are interpreted.
  */
 
-export type HeadingLevel = 1 | 2 | 3 | 4 | 5 | 6
+/**
+ * The heading levels the parser recognises. `HeadingLevel` and the heading
+ * pattern both derive from this list, so a level cannot exist in one and not
+ * the other.
+ */
+const HEADING_LEVELS = [1, 2, 3, 4, 5, 6] as const
 
-export type NodeState = 'TODO' | 'DONE'
+export type HeadingLevel = (typeof HEADING_LEVELS)[number]
+
+/**
+ * The state keywords. `NodeState` and the state pattern both derive from this
+ * list, so adding a state is one edit that the compiler then checks everywhere.
+ */
+const NODE_STATES = ['TODO', 'DONE'] as const
+
+export type NodeState = (typeof NODE_STATES)[number]
 
 /** Exactly the terminators `splitLines` can produce, or none at end of file. */
 export type LineEnding = '\n' | '\r\n' | '\r' | ''
@@ -105,11 +118,13 @@ type OpenBlock =
   | { kind: 'fence'; character: string; length: number }
   | { kind: 'html'; ends: (text: string) => boolean }
 
-const HEADING = /^( {0,3})(#{1,6})(?:([ \t]+)(.*))?$/
-const HEADING_LEVELS: readonly HeadingLevel[] = [1, 2, 3, 4, 5, 6]
+const HEADING = new RegExp(`^( {0,3})(#{1,${HEADING_LEVELS.length}})(?:([ \t]+)(.*))?$`)
 const PROPERTY = /^( {0,3})([^:\s]+)::([ \t]*)(.*)$/
 const CLOSING = /([ \t]+)(#+)[ \t]*$/
-const STATE = /^(TODO|DONE)(?=[ \t]|$)/
+const STATE = new RegExp(`^(${NODE_STATES.join('|')})(?=[ \t]|$)`)
+/** Whether a matched token is one of the declared states. */
+const isNodeState = (token: string): token is NodeState =>
+  NODE_STATES.some((state) => state === token)
 const TRAILING = /([ \t]+)$/
 const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/
 const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/
@@ -283,17 +298,31 @@ function structuralHeadings(lines: readonly Line[], from: number): HeadingAt[] {
     const line = lines[index]!
     const text = line.text
 
-    if (block?.kind === 'fence') {
-      const close = FENCE_CLOSE.exec(text)
-      if (close && close[1]![0] === block.character && close[1]!.length >= block.length) {
-        block = null
+    switch (block?.kind) {
+      case 'fence': {
+        const close = FENCE_CLOSE.exec(text)
+        if (close && close[1]![0] === block.character && close[1]!.length >= block.length) {
+          block = null
+        }
+        continue
       }
-      continue
-    }
 
-    if (block?.kind === 'html') {
-      if (block.ends(text)) block = null
-      continue
+      case 'html': {
+        if (block.ends(text)) block = null
+        continue
+      }
+
+      case undefined:
+        // No block open: the line below may open one, or be a heading.
+        break
+
+      default: {
+        // A block kind this loop does not understand stays opaque, so headings
+        // inside it are never mistaken for structure.
+        const _exhaustive: never = block
+        void _exhaustive
+        continue
+      }
     }
 
     const opening = openingFence(text) ?? openingHtmlBlock(text)
@@ -332,8 +361,8 @@ function parseHeadingLine(line: Line): ParsedHeading | null {
   let stateSeparator = ''
   const stateMatch = STATE.exec(rest)
   if (stateMatch) {
-    const stateToken = stateMatch[1]
-    if (stateToken === 'TODO' || stateToken === 'DONE') {
+    const stateToken = stateMatch[1]!
+    if (isNodeState(stateToken)) {
       state = stateToken
       rest = rest.slice(stateMatch[0].length)
       const whitespace = /^[ \t]+/.exec(rest)

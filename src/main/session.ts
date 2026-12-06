@@ -8,8 +8,13 @@ export interface OpenedWorkspace {
   workspace: string
   documentPath: string
   exists: boolean
-  notice: string | null
 }
+
+/** What the config file remembered, as the three cases the app can act on. */
+export type StoredWorkspace =
+  | { kind: 'cold' }
+  | { kind: 'missing'; notice: string }
+  | { kind: 'warm'; path: string }
 
 /** Test hooks must not be reachable from a shipped build. */
 const testHooks = !app.isPackaged
@@ -17,19 +22,16 @@ const testHooks = !app.isPackaged
 export const MISSING_WORKSPACE_NOTICE =
   "We can't find your workspace folder. It may have been moved or deleted. Choose it again."
 
-export function inspectStoredWorkspace(configStore: ConfigStore): {
-  workspace: string | null
-  notice: string | null
-} {
+export function inspectStoredWorkspace(configStore: ConfigStore): StoredWorkspace {
   const stored = configStore.read()
-  if (stored === null) return { workspace: null, notice: null }
+  if (stored === null) return { kind: 'cold' }
 
   if (!existsSync(stored)) {
     configStore.clear()
-    return { workspace: null, notice: MISSING_WORKSPACE_NOTICE }
+    return { kind: 'missing', notice: MISSING_WORKSPACE_NOTICE }
   }
 
-  return { workspace: stored, notice: null }
+  return { kind: 'warm', path: stored }
 }
 
 export async function pickWorkspace(): Promise<string | null> {
@@ -52,5 +54,5 @@ export async function pickWorkspace(): Promise<string | null> {
 
 export function openWorkspace(workspace: string): OpenedWorkspace {
   const documentPath = resolveDailyDocument(workspace, new Date())
-  return { workspace, documentPath, exists: existsSync(documentPath), notice: null }
+  return { workspace, documentPath, exists: existsSync(documentPath) }
 }

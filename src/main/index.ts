@@ -99,13 +99,13 @@ void app.whenReady().then(async () => {
   registerIpc()
 
   const stored = inspectStoredWorkspace(configStore)
-  launchNotice = stored.notice
+  launchNotice = stored.kind === 'missing' ? stored.notice : null
 
   // Warm, or a workspace that has moved: paint first, then act. Cold: the
   // picker comes first, because first launch is the picker and nothing else.
-  if (stored.workspace !== null || launchNotice !== null) createWindow()
+  if (stored.kind !== 'cold') createWindow()
 
-  let workspace = stored.workspace
+  let workspace: string | null = stored.kind === 'warm' ? stored.path : null
   if (workspace === null) {
     const picked = await pickWorkspace()
     if (picked === null) {
