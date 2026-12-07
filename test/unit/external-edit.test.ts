@@ -42,9 +42,10 @@ describe('externalChange', () => {
     expect(verdict(SAVED, CHANGED, true)).toBe('conflict')
   })
 
-  it('notices a file appearing or disappearing', () => {
+  it('notices a file appearing or disappearing, and never silently wipes on delete', () => {
     expect(verdict(ABSENT, CHANGED, false)).toBe('reload')
     expect(verdict(ABSENT, CHANGED, true)).toBe('conflict')
+    expect(verdict(SAVED, ABSENT, false)).toBe('conflict')
     expect(verdict(SAVED, ABSENT, true)).toBe('conflict')
   })
 })

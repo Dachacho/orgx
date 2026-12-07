@@ -2,6 +2,7 @@ import { app, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'node:path'
 import { IPC, isDocumentStamp } from '../shared/api'
 import {
+  assertInsideWorkspace,
   flushDocument,
   readDocumentSnapshot,
   saveConflictCopy,
@@ -72,6 +73,11 @@ function createWindow(): void {
   }
 }
 
+function resolveWorkspaceDocument(documentPath: string): string {
+  if (opened === null) throw new Error('no workspace was opened')
+  return assertInsideWorkspace(opened.workspace, documentPath)
+}
+
 function registerIpc(): void {
   ipcMain.handle(IPC.launch, () => ({ notice: launchNotice }))
 
@@ -89,7 +95,7 @@ function registerIpc(): void {
 
   ipcMain.handle(IPC.read, (_event, documentPath: unknown) => {
     if (typeof documentPath !== 'string') throw new Error('doc:read expects a path')
-    return readDocumentSnapshot(documentPath)
+    return readDocumentSnapshot(resolveWorkspaceDocument(documentPath))
   })
 
   ipcMain.handle(
@@ -103,11 +109,7 @@ function registerIpc(): void {
         throw new Error('doc:write expects a path, text and stamp')
       }
 
-      const result = saveDocument(documentPath, text, expected)
-      if (opened !== null && result.kind === 'saved' && opened.documentPath === documentPath) {
-        opened.exists = true
-      }
-      return result
+      return saveDocument(resolveWorkspaceDocument(documentPath), text, expected)
     }
   )
 
@@ -115,7 +117,7 @@ function registerIpc(): void {
     if (typeof documentPath !== 'string' || typeof text !== 'string') {
       throw new Error('doc:save-copy expects a path and text')
     }
-    return saveConflictCopy(documentPath, text)
+    return saveConflictCopy(resolveWorkspaceDocument(documentPath), text)
   })
 
   ipcMain.on(IPC.flushWrite, (event, documentPath: unknown, text: unknown, expected: unknown) => {
@@ -127,7 +129,11 @@ function registerIpc(): void {
       event.returnValue = null
       return
     }
-    event.returnValue = flushDocument(documentPath, text, expected)
+    try {
+      event.returnValue = flushDocument(resolveWorkspaceDocument(documentPath), text, expected)
+    } catch {
+      event.returnValue = null
+    }
   })
 
   ipcMain.on(IPC.editable, () => {

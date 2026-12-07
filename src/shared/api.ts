@@ -80,6 +80,16 @@ export function parseDocumentStamp(input: unknown): DocumentStamp {
   return { exists, mtimeMs, hash }
 }
 
+/**
+ * Bytes are the identity. Two reads with the same hash are the same Document
+ * even when a sync client updated the mtime behind the scenes.
+ */
+export function stampsMatch(expected: DocumentStamp, actual: DocumentStamp): boolean {
+  if (expected.exists !== actual.exists) return false
+  if (!expected.exists) return true
+  return expected.hash !== null && expected.hash === actual.hash
+}
+
 /** A type guard for the stamp main receives back from the renderer. */
 export function isDocumentStamp(input: unknown): input is DocumentStamp {
   return (

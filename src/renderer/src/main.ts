@@ -97,12 +97,17 @@ async function start(): Promise<void> {
     onState: (saveState) => reveal.setSaveState(saveState),
     onConflict: (conflict) => {
       if (conflict === null) banner.hide()
-      else banner.show()
+      else banner.show(conflict.disk.exists ? 'File changed on disk' : 'File removed on disk')
     },
     onReload: (text) => {
       applyingReload = true
       editor.replaceDoc(text)
       applyingReload = false
+    },
+    onSavedCopy: (savedPath) => {
+      const name = savedPath.split(/[/\\]/).pop() ?? savedPath
+      reveal.flash(`Saved as ${name}`)
+      undo = createUndoPersistence(api, savedPath, editor.snapshot)
     }
   })
 

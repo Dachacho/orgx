@@ -60,6 +60,7 @@ function renderCommand(command: RevealCommand, index: number): HTMLElement[] {
  */
 export class RevealLine {
   private message: HTMLElement | null = null
+  private lastSave: SaveState | null = null
   private readonly save: HTMLElement
   private readonly commands: HTMLElement
 
@@ -102,6 +103,15 @@ export class RevealLine {
 
   /** The quiet save indicator: `Saved`, or a persistent failure reason. */
   setSaveState(state: SaveState): void {
+    if (
+      this.lastSave !== null &&
+      this.lastSave.kind === state.kind &&
+      (state.kind !== 'error' ||
+        (this.lastSave.kind === 'error' && this.lastSave.reason === state.reason))
+    ) {
+      return
+    }
+    this.lastSave = state
     this.save.replaceChildren()
 
     if (state.kind === 'idle') {

@@ -8,6 +8,7 @@ import type {
 } from '../../src/shared/api'
 import {
   createSaveController,
+  reasonOf,
   type SaveConflict,
   type SaveState
 } from '../../src/renderer/src/save-controller'
@@ -200,5 +201,43 @@ describe('createSaveController', () => {
     finish(saved('buffer'))
     await vi.advanceTimersByTimeAsync(0)
     expect(test.controller.isDirty()).toBe(false)
+  })
+
+  it('raises a conflict instead of clearing the buffer when the file is deleted externally', async () => {
+    const absent: DocumentSnapshot = {
+      documentPath: PATH,
+      text: '',
+      exists: false,
+      mtimeMs: null,
+      hash: null
+    }
+    const saveApi = api({ readDocument: vi.fn(async () => absent) })
+    const test = harness(saveApi, 'my precious words')
+
+    await test.controller.checkExternal()
+
+    expect(test.reloads).toEqual([])
+    expect(test.getText()).toBe('my precious words')
+    expect(test.controller.isConflicted()).toBe(true)
+    expect(test.conflicts.at(-1)?.disk.exists).toBe(false)
+  })
+
+  it('still flushes synchronously on quit when a conflict banner is up', async () => {
+    const saveApi = api({ readDocument: vi.fn(async () => snapshot('outside', 'h2')) })
+    const test = harness(saveApi, 'unsaved mine')
+
+    test.controller.touch()
+    await test.controller.checkExternal()
+    expect(test.controller.isConflicted()).toBe(true)
+
+    test.controller.flushSync()
+
+    expect(saveApi.flushWrite).toHaveBeenCalledWith(PATH, 'unsaved mine', INITIAL)
+  })
+
+  it('strips Electron IPC wrapper prefixes from save failure reasons', () => {
+    expect(
+      reasonOf(new Error("Error invoking remote method 'doc:write': Error: EACCES: permission denied"))
+    ).toBe('EACCES: permission denied')
   })
 })

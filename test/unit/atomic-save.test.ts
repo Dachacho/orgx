@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import {
+  assertInsideWorkspace,
   conflictCopyPath,
   contentHash,
   flushDocument,
@@ -223,5 +224,18 @@ describe('conflict copies', () => {
     expect(readFileSync(first.documentPath, 'utf8')).toBe('one')
     expect(readFileSync(second.documentPath, 'utf8')).toBe('two')
     expect(existsSync(target())).toBe(true)
+  })
+})
+
+describe('assertInsideWorkspace', () => {
+  it('allows files inside the workspace and refuses escapes', () => {
+    expect(assertInsideWorkspace(root, join(root, 'nested', 'doc.md'))).toBe(
+      join(root, 'nested', 'doc.md')
+    )
+    expect(() => assertInsideWorkspace(root, root)).toThrow(/inside the Workspace/i)
+    expect(() => assertInsideWorkspace(root, join(root, '..', 'outside.md'))).toThrow(
+      /inside the Workspace/i
+    )
+    expect(() => assertInsideWorkspace(root, '/etc/passwd')).toThrow(/inside the Workspace/i)
   })
 })

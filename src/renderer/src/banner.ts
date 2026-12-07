@@ -37,7 +37,8 @@ export class SaveBanner {
     this.element.replaceChildren(this.text, this.actions)
   }
 
-  show(): void {
+  show(message = 'File changed on disk'): void {
+    this.text.textContent = message
     this.element.hidden = false
   }
 

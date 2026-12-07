@@ -30,6 +30,8 @@ export interface SaveControllerOptions {
   onConflict: (conflict: SaveConflict | null) => void
   /** Replace the buffer after the disk was reloaded. */
   onReload: (text: string) => void
+  /** Called after `Save as copy` retargets the live session to the new path. */
+  onSavedCopy?: (documentPath: string) => void
   debounceMs?: number
   maxWaitMs?: number
 }
@@ -55,8 +57,13 @@ export interface SaveController {
   cancel(): void
 }
 
+const IPC_WRAPPER = /^Error invoking remote method '[^']+': (?:Error: )?/
+
 export function reasonOf(error: unknown): string {
-  if (error instanceof Error && error.message.trim() !== '') return error.message
+  if (error instanceof Error) {
+    const cleaned = error.message.replace(IPC_WRAPPER, '').trim()
+    if (cleaned !== '') return cleaned
+  }
   return 'the write failed'
 }
 
@@ -150,7 +157,9 @@ export function createSaveController(options: SaveControllerOptions): SaveContro
     },
 
     flushSync() {
-      if (conflict !== null || !dirty) return
+      // Flush both dirty edits and unresolved conflicts: `flushDocument` writes
+      // a conflict copy when disk moved, so quitting never drops the buffer.
+      if (!dirty && conflict === null) return
 
       // The asynchronous write already carries these exact bytes and will
       // finish before the window is gone; repeating it would compare the new
@@ -224,6 +233,7 @@ export function createSaveController(options: SaveControllerOptions): SaveContro
         conflict = null
         options.onConflict(null)
         options.onState({ kind: 'saved' })
+        options.onSavedCopy?.(saved.documentPath)
       } catch (error) {
         options.onState({ kind: 'error', reason: reasonOf(error) })
       }

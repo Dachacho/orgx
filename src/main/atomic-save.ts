@@ -8,12 +8,13 @@ import {
   unlinkSync,
   writeFileSync
 } from 'node:fs'
-import { basename, dirname, extname, join } from 'node:path'
-import type {
-  DocumentSaved,
-  DocumentSnapshot,
-  DocumentStamp,
-  DocumentWriteResult
+import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path'
+import {
+  stampsMatch,
+  type DocumentSaved,
+  type DocumentSnapshot,
+  type DocumentStamp,
+  type DocumentWriteResult
 } from '../shared/api'
 import { isRecord } from '../shared/guards'
 
@@ -114,14 +115,20 @@ export function readDocumentSnapshot(filePath: string): DocumentSnapshot {
   }
 }
 
+export { stampsMatch }
+
 /**
- * The bytes are the identity. Two reads with the same hash are the same
- * Document even when a sync client updated the mtime behind the scenes.
+ * Refuse any Document path that escapes the opened Workspace, so a renderer
+ * IPC call can never read or write outside the folder the user chose.
  */
-export function stampsMatch(expected: DocumentStamp, actual: DocumentStamp): boolean {
-  if (expected.exists !== actual.exists) return false
-  if (!expected.exists) return true
-  return expected.hash !== null && expected.hash === actual.hash
+export function assertInsideWorkspace(workspace: string, candidate: string): string {
+  const root = resolve(workspace)
+  const target = resolve(candidate)
+  const rel = relative(root, target)
+  if (rel === '' || rel === '..' || rel.startsWith('../') || rel.startsWith('..\\') || isAbsolute(rel)) {
+    throw new Error('Document path must stay inside the Workspace')
+  }
+  return target
 }
 
 /** Write a Document, unless the disk has moved since `expected` was read. */

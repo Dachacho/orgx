@@ -3,7 +3,9 @@
   --paper: #fbfaf7;
   --elevated: #ffffff;
   --ink: #22201d;
+  --ink-muted: #59564e;
   --dim: #8a8378;
+  --accent: #a63d1f;
   --root-rule: rgb(34 32 29 / 0.1);
   --keycap: rgb(34 32 29 / 0.05);
   --danger: #b82e2e;
@@ -16,7 +18,9 @@
     --paper: #191817;
     --elevated: #1c1c1a;
     --ink: #e9e5de;
+    --ink-muted: #9e9a92;
     --dim: #7d766c;
+    --accent: #e0a458;
     --root-rule: rgb(233 229 222 / 0.12);
     --keycap: rgb(233 229 222 / 0.07);
     --danger: #e86c6c;
@@ -106,10 +110,11 @@ main {
 
 .banner-action {
   appearance: none;
+  min-height: 24px;
   padding: 2px 0;
   border: 0;
   background: none;
-  color: var(--dim);
+  color: var(--ink-muted);
   font: inherit;
   cursor: pointer;
   border-radius: 2px;
@@ -120,7 +125,7 @@ main {
 }
 
 .banner-action:focus-visible {
-  outline: 2px solid var(--ink);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
