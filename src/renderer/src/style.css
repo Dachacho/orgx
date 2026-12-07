@@ -756,6 +756,152 @@ main {
   border-bottom-color: var(--danger);
 }
 
+/* Agenda (#8): one flat list over the Workspace, no cards or calendar grid. */
+#app[data-view='agenda'] main {
+  /* The Agenda owns the full canvas and its own 48px top padding. */
+  padding-top: 0;
+}
+
+#agenda-view {
+  flex: 1;
+  width: 100%;
+  max-width: var(--measure);
+  min-height: 0;
+  padding: 48px 0 64px;
+  overflow-y: auto;
+}
+
+#agenda-view[hidden] {
+  display: none;
+}
+
+#agenda-view:focus {
+  /* The selected row is the focus mark, exactly as the caret is in the editor. */
+  outline: none;
+}
+
+.agenda-column {
+  min-height: 100%;
+}
+
+.agenda-title {
+  margin: 0 0 8px;
+  color: var(--ink);
+  font-size: 1.75rem;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.3;
+  text-wrap: balance;
+}
+
+.agenda-section-header {
+  margin: 24px 0 4px;
+  padding: 0 6px;
+  color: var(--ink-muted);
+  font-family: ui-monospace, 'SF Mono', 'JetBrains Mono', monospace;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  line-height: 1.35;
+  text-transform: uppercase;
+}
+
+.agenda-row {
+  display: grid;
+  grid-template-columns: 4.5rem 9rem minmax(0, 1fr) minmax(0, 18ch);
+  align-items: center;
+  gap: 12px;
+  min-height: 32px;
+  padding: 0 6px;
+  border-radius: 4px;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.35;
+  cursor: pointer;
+  user-select: none;
+}
+
+.agenda-row:hover {
+  background: var(--hover);
+}
+
+.agenda-row-selected,
+.agenda-row-selected:hover {
+  background: var(--active);
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.agenda-state {
+  appearance: none;
+  justify-self: start;
+  margin: 0;
+  border: 0;
+  cursor: pointer;
+}
+
+.agenda-state-slot {
+  display: block;
+}
+
+.agenda-deadline {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-muted);
+  font-family: ui-monospace, 'SF Mono', 'JetBrains Mono', monospace;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.agenda-date {
+  flex: none;
+}
+
+.agenda-overdue {
+  flex: none;
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.agenda-deadline-invalid {
+  display: block;
+  overflow: hidden;
+  color: var(--danger);
+  text-decoration: underline dotted var(--danger);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  text-overflow: ellipsis;
+}
+
+.agenda-heading {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agenda-document {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-muted);
+  font-size: 12px;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agenda-empty {
+  margin: 0;
+  padding: 0 6px;
+  color: var(--ink-muted);
+  font-size: 14px;
+}
+
 /* Overlays: one shell for ⌘K and ⌘F. */
 .overlay-root {
   position: fixed;

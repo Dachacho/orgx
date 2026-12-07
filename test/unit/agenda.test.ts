@@ -1,0 +1,236 @@
+import { describe, expect, it } from 'vitest'
+import {
+  buildAgenda,
+  parseAgendaDay,
+  toggleTaskDone,
+  type AgendaSourceNode
+} from '../../src/shared/agenda'
+
+// The suite runs on Pacific/Kiritimati (UTC+14), so every local-day assertion
+// below fails if the module ever reaches for the UTC date instead.
+const monday = new Date(2026, 11, 7, 10, 0)
+
+function node(overrides: Partial<AgendaSourceNode> = {}): AgendaSourceNode {
+  return {
+    documentPath: '/ws/Work.md',
+    documentTitle: 'Work',
+    title: 'Task',
+    headingPath: '',
+    state: 'TODO',
+    deadline: null,
+    line: 0,
+    offset: 0,
+    ...overrides
+  }
+}
+
+function sectionKeys(nodes: readonly AgendaSourceNode[], now = monday): string[] {
+  return buildAgenda(nodes, now).sections.map((section) => section.label)
+}
+
+describe('buildAgenda', () => {
+  it('groups rows into the four dated sections in fixed order', () => {
+    const agenda = buildAgenda(
+      [
+        node({ title: 'Overdue', deadline: '2026-12-01', offset: 0 }),
+        node({ title: 'Today', deadline: '2026-12-07', offset: 10 }),
+        node({ title: 'Soon', deadline: '2026-12-10', offset: 20 }),
+        node({ title: 'Undated' })
+      ],
+      monday
+    )
+
+    expect(agenda.sections.map((section) => section.label)).toEqual([
+      'OVERDUE',
+      'TODAY',
+      'NEXT 7 DAYS',
+      'UNDATED TODO'
+    ])
+    expect(agenda.rows.map((row) => row.title)).toEqual([
+      'Overdue',
+      'Today',
+      'Soon',
+      'Undated'
+    ])
+  })
+
+  it('hides empty sections and leaves Needs fix absent when nothing is broken', () => {
+    expect(sectionKeys([node({ deadline: '2026-12-07' })])).toEqual(['TODAY'])
+    expect(sectionKeys([node()])).toEqual(['UNDATED TODO'])
+    expect(sectionKeys([])).toEqual([])
+  })
+
+  it('excludes DONE Tasks everywhere, including broken deadlines', () => {
+    expect(
+      sectionKeys([
+        node({ state: 'DONE', deadline: '2026-12-01' }),
+        node({ state: 'DONE', deadline: '2026-12-07' }),
+        node({ state: 'DONE' }),
+        node({ state: 'DONE', deadline: 'someday' })
+      ])
+    ).toEqual([])
+  })
+
+  it('shows dated Nodes without a State under their date section', () => {
+    const agenda = buildAgenda(
+      [
+        node({ state: null, title: 'Stateless overdue', deadline: '2026-12-06' }),
+        node({ state: 'TODO', title: 'Today', deadline: '2026-12-07' })
+      ],
+      monday
+    )
+
+    expect(agenda.sections.map((section) => section.label)).toEqual(['OVERDUE', 'TODAY'])
+    expect(agenda.rows.map((row) => row.title)).toEqual(['Stateless overdue', 'Today'])
+  })
+
+  it('shows an undated Node only when it carries TODO', () => {
+    const agenda = buildAgenda(
+      [
+        node({ state: null, title: 'Note' }),
+        node({ state: 'TODO', title: 'Something to do' })
+      ],
+      monday
+    )
+
+    expect(agenda.rows.map((row) => row.title)).toEqual(['Something to do'])
+  })
+
+  it('keeps the next seven days and drops anything further out', () => {
+    const agenda = buildAgenda(
+      [
+        node({ title: 'Tomorrow', deadline: '2026-12-08' }),
+        node({ title: 'Day seven', deadline: '2026-12-14', offset: 10 }),
+        node({ title: 'Day eight', deadline: '2026-12-15', offset: 20 })
+      ],
+      monday
+    )
+
+    expect(agenda.rows.map((row) => row.title)).toEqual(['Tomorrow', 'Day seven'])
+  })
+
+  it('sorts overdue nearest first and the horizon ascending', () => {
+    const agenda = buildAgenda(
+      [
+        node({ title: 'Old', deadline: '2026-12-01', offset: 0 }),
+        node({ title: 'Yesterday', deadline: '2026-12-06', offset: 10 }),
+        node({ title: 'Later', deadline: '2026-12-12', offset: 20 }),
+        node({ title: 'Sooner', deadline: '2026-12-09', offset: 30 })
+      ],
+      monday
+    )
+
+    const overdue = agenda.sections.find((section) => section.key === 'overdue')
+    const next7 = agenda.sections.find((section) => section.key === 'next7')
+    expect(overdue?.rows.map((row) => row.title)).toEqual(['Yesterday', 'Old'])
+    expect(next7?.rows.map((row) => row.title)).toEqual(['Sooner', 'Later'])
+  })
+
+  it('uses local calendar days at a UTC+14 midnight boundary', () => {
+    // 00:30 on 7 December in UTC+14 is still 6 December in UTC. Only the local
+    // day may put 7 December in Today.
+    const justAfterMidnight = new Date('2026-12-07T00:30:00+14:00')
+    expect(justAfterMidnight.getDate()).toBe(7)
+    expect(justAfterMidnight.toISOString().slice(0, 10)).toBe('2026-12-06')
+
+    const agenda = buildAgenda(
+      [
+        node({ title: 'Yesterday', deadline: '2026-12-06', offset: 0 }),
+        node({ title: 'Today', deadline: '2026-12-07', offset: 10 }),
+        node({ title: 'Tomorrow', deadline: '2026-12-08', offset: 20 })
+      ],
+      justAfterMidnight
+    )
+
+    expect(agenda.sections.map((section) => section.label)).toEqual([
+      'OVERDUE',
+      'TODAY',
+      'NEXT 7 DAYS'
+    ])
+    expect(agenda.sections.map((section) => section.rows[0]?.title)).toEqual([
+      'Yesterday',
+      'Today',
+      'Tomorrow'
+    ])
+  })
+
+  it('labels dates without the year unless it differs from today', () => {
+    const endOfYear = new Date(2026, 11, 30, 10, 0)
+    const agenda = buildAgenda(
+      [
+        node({ title: 'This year', deadline: '2026-12-31', offset: 0 }),
+        node({ title: 'Next year', deadline: '2027-01-05', offset: 10 })
+      ],
+      endOfYear
+    )
+
+    expect(agenda.rows.map((row) => row.dateLabel)).toEqual(['Dec 31', 'Jan 5, 2027'])
+  })
+
+  it('puts unparseable deadlines in Needs fix with the raw value', () => {
+    const agenda = buildAgenda(
+      [
+        node({ title: 'Broken', deadline: 'someday', line: 0 }),
+        node({ title: 'Also broken', deadline: '2026-02-30', line: 10, offset: 100 }),
+        node({ title: 'Fine', deadline: '2026-12-07', line: 20, offset: 200 })
+      ],
+      monday
+    )
+
+    expect(agenda.sections.map((section) => section.label)).toEqual([
+      'TODAY',
+      'NEEDS FIX'
+    ])
+    const needsFix = agenda.sections[1]
+    expect(needsFix?.rows.map((row) => row.dateLabel)).toEqual(['someday', '2026-02-30'])
+    expect(needsFix?.rows.every((row) => row.iso === null)).toBe(true)
+  })
+
+  it('gives each row a stable id and keeps its jump coordinates', () => {
+    const agenda = buildAgenda([node({ line: 4, offset: 120 })], monday)
+    expect(agenda.rows[0]).toMatchObject({
+      id: '/ws/Work.md#120',
+      line: 4,
+      offset: 120,
+      documentTitle: 'Work'
+    })
+  })
+
+  it('computes overdue days from the local today', () => {
+    const agenda = buildAgenda(
+      [node({ title: 'Two days ago', deadline: '2026-12-05' })],
+      monday
+    )
+    expect(agenda.rows[0]?.daysFromToday).toBe(-2)
+    expect(agenda.rows[0]?.iso).toBe('2026-12-05')
+  })
+})
+
+describe('parseAgendaDay', () => {
+  it('accepts only a real canonical day', () => {
+    expect(parseAgendaDay('2026-12-01')).toEqual({ year: 2026, month: 12, day: 1 })
+    expect(parseAgendaDay(' 2026-12-01 ')).toEqual({ year: 2026, month: 12, day: 1 })
+    expect(parseAgendaDay('2026-02-30')).toBeNull()
+    expect(parseAgendaDay('2026-1-1')).toBeNull()
+    expect(parseAgendaDay('dec 1')).toBeNull()
+  })
+})
+
+describe('toggleTaskDone', () => {
+  it('changes only the TODO keyword and preserves every other byte', () => {
+    const source = '# TODO Renew\r\nid:: 7f3c\r\nbody\r\n## Child\n'
+    expect(toggleTaskDone(source, 0)).toBe('# DONE Renew\r\nid:: 7f3c\r\nbody\r\n## Child\n')
+  })
+
+  it('finds the heading that contains the offset', () => {
+    const source = '# Parent\n## TODO Child\nbody\n'
+    const offset = source.indexOf('## TODO')
+    expect(toggleTaskDone(source, offset + 3)).toBe('# Parent\n## DONE Child\nbody\n')
+  })
+
+  it('does nothing when the Node is not a TODO Task', () => {
+    expect(toggleTaskDone('# DONE Already\n', 0)).toBeNull()
+    expect(toggleTaskDone('# Note\n', 0)).toBeNull()
+    expect(toggleTaskDone('# TODO Gone\n', 999)).toBeNull()
+  })
+})

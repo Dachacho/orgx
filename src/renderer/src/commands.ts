@@ -22,7 +22,14 @@ export const OVERLAY_COMMANDS: readonly RevealCommand[] = [
   { id: 'overlay-close', keys: ['Esc'], label: 'Close' }
 ]
 
+export const AGENDA_COMMANDS: readonly RevealCommand[] = [
+  { id: 'agenda-move', keys: ['↑', '↓'], label: 'Move' },
+  { id: 'agenda-open', keys: ['↵'], label: 'Open' },
+  { id: 'agenda-close', keys: ['Esc'], label: 'Close' }
+]
+
 export const REVEAL_CONTEXTS: RevealContexts = {
   outline: NAVIGATION_COMMANDS,
-  overlay: OVERLAY_COMMANDS
+  overlay: OVERLAY_COMMANDS,
+  agenda: AGENDA_COMMANDS
 }

@@ -20,6 +20,8 @@ export class Sidebar {
   private documents: DocumentSummary[] = []
   private activePath: string | null = null
   private recentPaths: string[] = []
+  private agendaActive = false
+  private readonly agendaRow: HTMLElement | null
 
   constructor(
     private readonly root: HTMLElement,
@@ -27,6 +29,8 @@ export class Sidebar {
     private readonly toggleButton: HTMLElement,
     private readonly callbacks: SidebarCallbacks
   ) {
+    this.agendaRow = root.querySelector<HTMLElement>('[data-nav="agenda"]')
+
     for (const row of this.root.querySelectorAll<HTMLElement>('[data-nav]')) {
       row.addEventListener('click', () => {
         if (row.dataset.nav === 'today') callbacks.onToday()
@@ -56,6 +60,17 @@ export class Sidebar {
 
   isCollapsed(): boolean {
     return this.collapsed
+  }
+
+  /** The Agenda is the open view; no Document row may also look current. */
+  setAgendaActive(active: boolean): void {
+    this.agendaActive = active
+    if (this.agendaRow !== null) {
+      this.agendaRow.classList.toggle('sidebar-row-active', active)
+      if (active) this.agendaRow.setAttribute('aria-current', 'page')
+      else this.agendaRow.removeAttribute('aria-current')
+    }
+    this.renderList()
   }
 
   render(
@@ -89,7 +104,7 @@ export class Sidebar {
       row.dataset.documentPath = summary.documentPath
       row.title = summary.title
 
-      if (summary.documentPath === this.activePath) {
+      if (!this.agendaActive && summary.documentPath === this.activePath) {
         row.classList.add('sidebar-row-active')
         row.setAttribute('aria-current', 'page')
       }
