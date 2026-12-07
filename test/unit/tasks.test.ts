@@ -90,6 +90,10 @@ describe('cycleState', () => {
     expect(none).toBe('##\nbody\n')
     expect(outlineHeadings(none)).toHaveLength(1)
   })
+
+  it('inserts a trailing space after TODO on a fresh empty heading like "## "', () => {
+    expect(cycle('## ')).toBe('## TODO ')
+  })
 })
 
 describe('setDeadline', () => {

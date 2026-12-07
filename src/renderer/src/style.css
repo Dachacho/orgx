@@ -1079,12 +1079,28 @@ main {
 }
 
 .agenda-state-slot {
-  display: inline-block;
+  appearance: none;
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
+  margin: 0;
   padding: 1px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
   color: var(--ink-dim);
   font-family: ui-monospace, 'SF Mono', 'JetBrains Mono', monospace;
   font-size: 11px;
   line-height: 1.35;
+  cursor: pointer;
+}
+
+.agenda-state-slot:hover {
+  color: var(--todo);
+  background: var(--todo-tint);
 }
 
 .agenda-deadline {

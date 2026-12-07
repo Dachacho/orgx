@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   buildAgenda,
   parseAgendaDay,
+  toggleAgendaRowState,
   toggleTaskDone,
   type AgendaSourceNode
 } from '../../src/shared/agenda'
@@ -232,5 +233,14 @@ describe('toggleTaskDone', () => {
     expect(toggleTaskDone('# DONE Already\n', 0)).toBeNull()
     expect(toggleTaskDone('# Note\n', 0)).toBeNull()
     expect(toggleTaskDone('# TODO Gone\n', 999)).toBeNull()
+  })
+})
+
+describe('toggleAgendaRowState', () => {
+  it('promotes a stateless dated Node to TODO and marks a TODO Task DONE', () => {
+    const stateless = '## buy milk\ndeadline:: 2026-12-10\n'
+    const todo = toggleAgendaRowState(stateless, 0)
+    expect(todo).toBe('## TODO buy milk\ndeadline:: 2026-12-10\n')
+    expect(toggleAgendaRowState(todo!, 0)).toBe('## DONE buy milk\ndeadline:: 2026-12-10\n')
   })
 })

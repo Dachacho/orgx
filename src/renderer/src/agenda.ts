@@ -210,10 +210,17 @@ export class AgendaView {
       return badge
     }
 
-    const slot = document.createElement('span')
+    const slot = document.createElement('button')
+    slot.type = 'button'
     slot.className = 'agenda-state-slot'
     slot.textContent = '—'
-    slot.setAttribute('aria-hidden', 'true')
+    slot.title = 'Mark this Node TODO'
+    slot.setAttribute('aria-label', 'Mark this Node TODO')
+    slot.addEventListener('mousedown', (event) => event.preventDefault())
+    slot.addEventListener('click', (event) => {
+      event.stopPropagation()
+      this.callbacks.onToggle(row)
+    })
     return slot
   }
 

@@ -88,8 +88,21 @@ function applyResult(
     return true
   }
 
+  const changes = result.changes.map(({ from, to, insert }) => ({ from, to, insert }))
+  const head = view.state.selection.main.head
+  // When inserting `TODO ` on an empty heading (`## |`), advance the caret past
+  // the inserted keyword so typing immediately writes the heading title instead
+  // of landing before `TODO`.
+  const single = changes.length === 1 ? changes[0] : undefined
+  const advanceCaret =
+    single !== undefined &&
+    single.from === single.to &&
+    single.from === head &&
+    single.insert.length > 0
+
   view.dispatch({
-    changes: result.changes.map(({ from, to, insert }) => ({ from, to, insert })),
+    changes,
+    ...(advanceCaret ? { selection: { anchor: single.from + single.insert.length } } : {}),
     userEvent,
     annotations: isolateHistory.of('full')
   })

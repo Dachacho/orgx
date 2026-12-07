@@ -330,3 +330,27 @@ export function toggleTaskDone(source: string, offset: number): string | null {
     source.slice(0, heading.stateFrom) + 'DONE' + source.slice(heading.stateTo)
   )
 }
+
+/**
+ * Advance one Agenda row's State in place without touching its properties,
+ * body or line endings: `null → TODO` for a stateless dated Node, or
+ * `TODO → DONE` for an open Task.
+ */
+export function toggleAgendaRowState(source: string, offset: number): string | null {
+  const headings = outlineHeadings(source)
+  const heading =
+    headings.find((candidate) => candidate.from === offset) ??
+    headings.find((candidate) => offset >= candidate.from && offset <= candidate.lineEnd)
+
+  if (heading === undefined || heading.state === 'DONE') return null
+
+  if (heading.state === 'TODO') {
+    if (heading.stateFrom === null || heading.stateTo === null) return null
+    return source.slice(0, heading.stateFrom) + 'DONE' + source.slice(heading.stateTo)
+  }
+
+  const needsLeadingSpace = heading.titleFrom === heading.hashEnd
+  const needsTrailingSpace = heading.titleFrom < heading.lineEnd || !needsLeadingSpace
+  const insert = `${needsLeadingSpace ? ' ' : ''}TODO${needsTrailingSpace ? ' ' : ''}`
+  return source.slice(0, heading.titleFrom) + insert + source.slice(heading.titleFrom)
+}

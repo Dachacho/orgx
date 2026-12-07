@@ -124,7 +124,7 @@ export function cycleState(source: string, position: number): TaskResult {
 
   if (heading.state === null) {
     const needsLeadingSpace = heading.titleFrom === heading.hashEnd
-    const needsTrailingSpace = heading.titleFrom < heading.lineEnd
+    const needsTrailingSpace = heading.titleFrom < heading.lineEnd || !needsLeadingSpace
     const insert = `${needsLeadingSpace ? ' ' : ''}TODO${needsTrailingSpace ? ' ' : ''}`
     return edit([{ from: heading.titleFrom, to: heading.titleFrom, insert }])
   }

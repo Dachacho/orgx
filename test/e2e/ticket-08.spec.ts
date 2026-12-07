@@ -282,3 +282,23 @@ test('clicking a State badge marks the Task DONE on disk and keeps the editor in
 
   await app.close()
 })
+
+test('clicking the state slot on a stateless dated Node in Agenda promotes it to TODO', async () => {
+  const box = harness()
+  boxes.push(box)
+  const { app, window } = await start(box)
+  const workPath = join(box.workspace, 'Work.md')
+
+  await openAgenda(window)
+  const stateless = window.locator('.agenda-row').filter({ hasText: 'Stateless dated' })
+  await stateless.locator('.agenda-state-slot').click()
+
+  await expect.poll(() => readFileSync(workPath, 'utf8')).toContain('# TODO Stateless dated')
+  await expect(stateless.locator('.state-badge[data-state="TODO"]')).toBeVisible()
+
+  await stateless.locator('.state-badge[data-state="TODO"]').click()
+  await expect.poll(() => readFileSync(workPath, 'utf8')).toContain('# DONE Stateless dated')
+  await expect(window.locator('.agenda-row').filter({ hasText: 'Stateless dated' })).toHaveCount(0)
+
+  await app.close()
+})

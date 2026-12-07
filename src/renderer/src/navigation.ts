@@ -21,7 +21,7 @@ import type {
 } from '../../shared/api'
 import {
   buildAgenda,
-  toggleTaskDone,
+  toggleAgendaRowState,
   type AgendaRow,
   type AgendaSection,
   type AgendaSourceNode
@@ -569,7 +569,7 @@ export function createNavigator(options: NavigatorOptions): Navigator {
   }
 
   async function toggleAgendaState(row: AgendaRow): Promise<void> {
-    if (row.state !== 'TODO' || switching) return
+    if (row.state === 'DONE' || switching) return
 
     switching = true
     try {
@@ -577,7 +577,7 @@ export function createNavigator(options: NavigatorOptions): Navigator {
 
       const snapshot = await api.readDocument(row.documentPath)
       const split = splitDocumentTitle(snapshot.text)
-      const nextBody = toggleTaskDone(split.body, row.offset)
+      const nextBody = toggleAgendaRowState(split.body, row.offset)
       if (nextBody === null) {
         reveal.flash('That Task is no longer in the file.')
         options.onAgenda(await loadAgendaSections())
