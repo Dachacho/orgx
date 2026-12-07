@@ -4,8 +4,8 @@ import {
   historyKeymap,
   isolateHistory
 } from '@codemirror/commands'
-import { foldEffect } from '@codemirror/language'
-import { EditorState, Transaction, type Extension } from '@codemirror/state'
+import { foldEffect, foldedRanges, unfoldEffect } from '@codemirror/language'
+import { EditorState, Transaction, type Extension, type StateEffect } from '@codemirror/state'
 import { EditorView, keymap, type KeyBinding } from '@codemirror/view'
 import {
   foldKeymap,
@@ -33,6 +33,23 @@ export interface OutlineEditorOptions {
   onNotice?: (message: string | null) => void
 }
 
+/** Where to put the caret and the scroll after a Document swap. */
+export interface EditorPosition {
+  /** Zero-based line number. */
+  line?: number
+  /** Character offset, winning over `line` when both are given. */
+  offset?: number
+  /** Caret offset, winning over `offset` and `line` when given. */
+  caret?: number
+  /** Restore this scroll position after loading. */
+  scrollTop?: number
+}
+
+export interface EditorCapture {
+  scrollTop: number
+  caret: number
+}
+
 export interface OutlineEditor {
   /**
    * Give the editor focus at the start of the session: the restored caret when
@@ -48,6 +65,20 @@ export interface OutlineEditor {
    * caret is clamped into the new text and the change never enters undo.
    */
   replaceDoc: (text: string) => void
+  /**
+   * Swap to another Document in the same view: its buffer, its persisted undo
+   * history, and an optional position to land on. The view itself is reused,
+   * so the editor never flickers back to an empty frame.
+   */
+  load: (doc: string, history: unknown, position?: EditorPosition) => void
+  /** Where the reader is right now, for the back stack. */
+  capture: () => EditorCapture
+  /** Jump to a Node or line without changing the buffer. */
+  goTo: (position: EditorPosition) => void
+  focus: () => void
+  scrollTop: () => number
+  caret: () => number
+  destroy: () => void
 }
 
 /**
@@ -131,11 +162,44 @@ function structureKeymap(
 }
 
 /**
+ * The offset a position asks for, clamped into the buffer. Caret beats offset
+ * beats line, so a back-stack entry can carry all three and the most precise
+ * one wins.
+ */
+function positionOffset(state: EditorState, position: EditorPosition): number | null {
+  const length = state.doc.length
+
+  if (position.caret !== undefined) {
+    return Math.min(Math.max(0, position.caret), length)
+  }
+  if (position.offset !== undefined) {
+    return Math.min(Math.max(0, position.offset), length)
+  }
+  if (position.line !== undefined) {
+    const lineNumber = Math.min(Math.max(1, position.line + 1), state.doc.lines)
+    return state.doc.line(lineNumber).from
+  }
+  return null
+}
+
+/** Unfold every range hiding the target, so a jump always lands visibly. */
+function unfoldAround(view: EditorView, target: number): StateEffect<unknown>[] {
+  const effects: StateEffect<unknown>[] = []
+  foldedRanges(view.state).between(0, view.state.doc.length, (from, to) => {
+    if (target >= from && target <= to) effects.push(unfoldEffect.of({ from, to }))
+  })
+  return effects
+}
+
+/**
  * The editing surface: CodeMirror over the raw Markdown buffer, with the
  * outline extensions layered on. The buffer is the document; nothing here
  * parses, rewrites or reflows it.
  */
 export function createOutlineEditor(options: OutlineEditorOptions): OutlineEditor {
+  /** `setState` is not a transaction; make sure it cannot look like an edit. */
+  let loading = false
+
   const extensions: Extension = [
     keymap.of([
       ...structureKeymap(options.onNotice),
@@ -155,7 +219,7 @@ export function createOutlineEditor(options: OutlineEditorOptions): OutlineEdito
     outlineExtensions,
     taskExtensions(options.onNotice),
     EditorView.updateListener.of((update) => {
-      if (update.docChanged) options.onDocChange(update.state.doc.toString())
+      if (!loading && update.docChanged) options.onDocChange(update.state.doc.toString())
     })
   ]
 
@@ -166,6 +230,25 @@ export function createOutlineEditor(options: OutlineEditorOptions): OutlineEdito
     parent: options.parent,
     state: restored ?? EditorState.create({ doc: options.doc, extensions })
   })
+
+  function goTo(position: EditorPosition): void {
+    const target = positionOffset(view.state, position)
+    if (target === null) return
+
+    view.dispatch({
+      effects: unfoldAround(view, target),
+      selection: { anchor: target },
+      scrollIntoView: position.scrollTop === undefined
+    })
+
+    if (position.scrollTop !== undefined) {
+      const top = position.scrollTop
+      view.scrollDOM.scrollTop = top
+      requestAnimationFrame(() => {
+        view.scrollDOM.scrollTop = top
+      })
+    }
+  }
 
   return {
     start: () => {
@@ -193,6 +276,31 @@ export function createOutlineEditor(options: OutlineEditorOptions): OutlineEdito
         scrollIntoView: true,
         annotations: Transaction.addToHistory.of(false)
       })
-    }
+    },
+    load: (doc: string, historySnapshot: unknown, position?: EditorPosition) => {
+      const next =
+        historySnapshot === undefined || historySnapshot === null
+          ? null
+          : restoreState(historySnapshot, doc, extensions)
+
+      loading = true
+      try {
+        view.setState(next ?? EditorState.create({ doc, extensions }))
+      } finally {
+        loading = false
+      }
+
+      if (position !== undefined) goTo(position)
+      else view.dispatch({ selection: view.state.selection, scrollIntoView: true })
+    },
+    capture: () => ({
+      scrollTop: view.scrollDOM.scrollTop,
+      caret: view.state.selection.main.head
+    }),
+    goTo,
+    focus: () => view.focus(),
+    scrollTop: () => view.scrollDOM.scrollTop,
+    caret: () => view.state.selection.main.head,
+    destroy: () => view.destroy()
   }
 }

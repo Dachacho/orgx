@@ -12,10 +12,75 @@
   <body>
     <div id="app">
       <div id="notice" role="status" hidden></div>
-      <main>
-        <div id="banner" role="alert" hidden></div>
-        <div id="editor" data-reveal-zone="outline"></div>
-      </main>
+
+      <div id="topbar">
+        <div class="topbar-controls">
+          <button
+            id="back"
+            class="topbar-button"
+            type="button"
+            aria-label="Go back"
+            title="Back"
+            hidden
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.5" />
+            </svg>
+          </button>
+          <button
+            id="sidebar-toggle"
+            class="topbar-button"
+            type="button"
+            aria-label="Show sidebar"
+            aria-expanded="false"
+            title="Toggle sidebar"
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M2.5 3.5h11M2.5 8h11M2.5 12.5h11" fill="none" stroke="currentColor" stroke-width="1.5" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div id="shell">
+        <aside id="sidebar" aria-label="Workspace" hidden>
+          <section class="sidebar-section">
+            <h2 class="sidebar-label">TODAY</h2>
+            <button type="button" class="sidebar-row" data-nav="today">
+              <span class="sidebar-row-title">Today</span>
+            </button>
+          </section>
+
+          <section class="sidebar-section">
+            <h2 class="sidebar-label">AGENDA</h2>
+            <button type="button" class="sidebar-row" data-nav="agenda">
+              <span class="sidebar-row-title">Agenda</span>
+            </button>
+          </section>
+
+          <section class="sidebar-section sidebar-section-grow">
+            <h2 class="sidebar-label">DOCUMENTS</h2>
+            <div id="sidebar-documents" class="sidebar-documents" hidden></div>
+          </section>
+        </aside>
+
+        <main>
+          <div id="banner" role="alert" hidden></div>
+          <div id="doc-header">
+            <div
+              id="doc-title"
+              contenteditable="plaintext-only"
+              role="textbox"
+              aria-label="Document title"
+              data-placeholder="Untitled"
+            ></div>
+            <div id="doc-subtitle" hidden></div>
+            <div id="doc-title-error" role="alert" hidden></div>
+          </div>
+          <div id="editor" data-reveal-zone="outline"></div>
+        </main>
+      </div>
+
       <div id="reveal" aria-label="Available actions"></div>
     </div>
     <script type="module" src="./src/main.ts"></script>

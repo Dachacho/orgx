@@ -198,9 +198,19 @@ function foldMarker(open: boolean): HTMLElement {
   const marker = document.createElement('span')
   marker.className = 'fold-marker'
   marker.dataset.folded = open ? 'false' : 'true'
-  marker.textContent = open ? '▾' : '▸'
   marker.title = open ? 'Fold' : 'Unfold'
   marker.setAttribute('aria-hidden', 'true')
+
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  svg.setAttribute('viewBox', '0 0 16 16')
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+  path.setAttribute('d', open ? 'M4 6l4 4 4-4' : 'M6 4l4 4-4 4')
+  path.setAttribute('fill', 'none')
+  path.setAttribute('stroke', 'currentColor')
+  path.setAttribute('stroke-width', '1.5')
+  svg.append(path)
+  marker.append(svg)
+
   return marker
 }
 

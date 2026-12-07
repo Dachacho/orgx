@@ -60,13 +60,25 @@ function renderCommand(command: RevealCommand, index: number): HTMLElement[] {
  */
 export class RevealLine {
   private message: HTMLElement | null = null
+  private messageTimer: ReturnType<typeof setTimeout> | null = null
   private lastSave: SaveState | null = null
   private readonly save: HTMLElement
   private readonly commands: HTMLElement
 
   private readonly handleFocusIn = (event: FocusEvent): void => {
     const zone = revealZoneOf(event.target)
-    if (zone !== null && this.contexts[zone] !== undefined) this.show(zone)
+    if (zone !== null && this.contexts[zone] !== undefined) {
+      this.show(zone)
+      return
+    }
+
+    // Leaving an overlay for chrome without its own context hands the line
+    // back to the editor's hints instead of stranding overlay keys there.
+    if (this.element.dataset.revealContext === 'overlay') this.show(this.fallback)
+  }
+
+  private readonly handleKeyDown = (): void => {
+    if (this.message !== null) this.clear()
   }
 
   constructor(
@@ -87,6 +99,7 @@ export class RevealLine {
 
   start(): void {
     document.addEventListener('focusin', this.handleFocusIn)
+    document.addEventListener('keydown', this.handleKeyDown, true)
     this.show(this.fallback)
   }
 
@@ -141,7 +154,8 @@ export class RevealLine {
 
   /**
    * Say why a command did nothing. The explanation sits in front of the
-   * commands until the next command or a change of context.
+   * commands until the next keystroke or four seconds pass, whichever is
+   * first, then the core hints come back on their own.
    */
   flash(text: string): void {
     this.clear()
@@ -152,10 +166,19 @@ export class RevealLine {
     message.textContent = text
     this.commands.prepend(message)
     this.message = message
+
+    this.messageTimer = setTimeout(() => {
+      this.messageTimer = null
+      this.clear()
+    }, 4000)
   }
 
   /** Remove the current explanation, if any. */
   clear(): void {
+    if (this.messageTimer !== null) {
+      clearTimeout(this.messageTimer)
+      this.messageTimer = null
+    }
     this.message?.remove()
     this.message = null
   }
@@ -163,5 +186,6 @@ export class RevealLine {
   destroy(): void {
     this.clear()
     document.removeEventListener('focusin', this.handleFocusIn)
+    document.removeEventListener('keydown', this.handleKeyDown, true)
   }
 }

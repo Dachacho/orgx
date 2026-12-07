@@ -151,7 +151,7 @@ test('demoting the first child says why in the reveal line', async () => {
   await expect(window.locator('#reveal')).toContainText(/first among its siblings/i)
   expect(file(box)).toBe(source)
   // The commands are still there; the explanation sits in the same line.
-  await expect(window.locator('#reveal [data-command="demote"]')).toBeVisible()
+  await expect(window.locator('#reveal [data-command="switch"]')).toBeVisible()
 
   await app.close()
 })

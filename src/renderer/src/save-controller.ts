@@ -44,6 +44,11 @@ export interface SaveController {
    * switch all call this before the path or the buffer changes.
    */
   flush(): void
+  /**
+   * Wait until the buffer is safely on disk before changing Document. Returns
+   * false with a reason when a conflict or write failure makes that unsafe.
+   */
+  flushNow(): Promise<{ ok: true } | { ok: false; reason: string }>
   /** The synchronous close path. Never clobbers an external edit. */
   flushSync(): void
   /** Compare the buffer's stamp with the disk; reload or raise the banner. */
@@ -89,6 +94,8 @@ export function createSaveController(options: SaveControllerOptions): SaveContro
   let queued = false
   /** The text handed to the in-flight write, so a close need not repeat it. */
   let inFlightText: string | null = null
+  let inFlight: Promise<void> | null = null
+  let lastError: string | null = null
 
   const scheduler: SaveScheduler = createSaveScheduler({
     save: () => {
@@ -101,43 +108,60 @@ export function createSaveController(options: SaveControllerOptions): SaveContro
   function adopt(result: DocumentSaved): void {
     path = result.documentPath
     stamp = stampOf(result)
+    lastError = null
   }
 
-  async function saveNow(): Promise<void> {
-    if (conflict !== null) return
+  function saveNow(): Promise<void> {
+    if (conflict !== null) return Promise.resolve()
     if (saving) {
       queued = true
-      return
+      return inFlight ?? Promise.resolve()
     }
 
     const text = options.getText()
     saving = true
     inFlightText = text
 
-    try {
-      const result = await options.api.write(path, text, stamp)
-      if (!isSaved(result)) {
-        dirty = true
-        conflict = { disk: result.disk }
-        options.onConflict(conflict)
-        return
-      }
+    const run = (async () => {
+      try {
+        const result = await options.api.write(path, text, stamp)
+        if (!isSaved(result)) {
+          dirty = true
+          conflict = { disk: result.disk }
+          options.onConflict(conflict)
+          return
+        }
 
-      adopt(result)
-      if (options.getText() === text) {
-        dirty = false
-        options.onState({ kind: 'saved' })
+        adopt(result)
+        if (options.getText() === text) {
+          dirty = false
+          options.onState({ kind: 'saved' })
+        }
+      } catch (error) {
+        dirty = true
+        lastError = reasonOf(error)
+        options.onState({ kind: 'error', reason: lastError })
+      } finally {
+        saving = false
+        inFlightText = null
+        inFlight = null
+        if (queued) {
+          queued = false
+          void saveNow()
+        }
       }
-    } catch (error) {
-      dirty = true
-      options.onState({ kind: 'error', reason: reasonOf(error) })
-    } finally {
-      saving = false
-      inFlightText = null
-      if (queued) {
-        queued = false
-        void saveNow()
-      }
+    })()
+
+    inFlight = run
+    return run
+  }
+
+  /** Wait for every in-flight and queued write of the current buffer to settle. */
+  async function settle(): Promise<void> {
+    while (saving || inFlight !== null) {
+      const current = inFlight
+      if (current !== null) await current
+      else break
     }
   }
 
@@ -154,6 +178,33 @@ export function createSaveController(options: SaveControllerOptions): SaveContro
         return
       }
       if (dirty && !saving) void saveNow()
+    },
+
+    async flushNow() {
+      scheduler.cancel()
+      await settle()
+
+      if (conflict !== null) {
+        return {
+          ok: false,
+          reason: 'This Document changed on disk. Reload or save a copy first.'
+        }
+      }
+
+      if (dirty || lastError !== null) {
+        await saveNow()
+        await settle()
+      }
+
+      if (conflict !== null) {
+        return {
+          ok: false,
+          reason: 'This Document changed on disk. Reload or save a copy first.'
+        }
+      }
+      if (lastError !== null) return { ok: false, reason: lastError }
+
+      return { ok: true }
     },
 
     flushSync() {
@@ -202,6 +253,7 @@ export function createSaveController(options: SaveControllerOptions): SaveContro
         stamp = stampOf(disk)
         dirty = false
         conflict = null
+        lastError = null
         options.onConflict(null)
         options.onState({ kind: 'saved' })
         return
@@ -218,6 +270,7 @@ export function createSaveController(options: SaveControllerOptions): SaveContro
         stamp = stampOf(disk)
         dirty = false
         conflict = null
+        lastError = null
         options.onConflict(null)
         options.onState({ kind: 'saved' })
       } catch (error) {

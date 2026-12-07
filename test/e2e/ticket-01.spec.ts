@@ -41,7 +41,7 @@ test('first launch asks for a folder and opens today with the caret live', async
         return [element.tagName === 'DIV' ? element.id : element.tagName]
       })
     )
-  ).toEqual(['MAIN', 'reveal'])
+  ).toEqual(['topbar', 'shell', 'reveal'])
 
   await app.close()
 })
