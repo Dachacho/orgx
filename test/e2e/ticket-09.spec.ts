@@ -1,23 +1,12 @@
 import { expect, test, type Page } from '@playwright/test'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { cleanupBoxes, harness, open, todayFile, type Harness } from './support'
+import { cleanupBoxes, editorText, harness, isoDay, open, todayFile, type Harness } from './support'
 
 const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
 
 const boxes: Harness[] = []
 test.afterEach(() => cleanupBoxes(boxes))
-
-/** A local calendar day offset, built without parsing `YYYY-MM-DD` as UTC. */
-function isoDay(offset: number): string {
-  const now = new Date()
-  const base =
-    Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) + offset * 24 * 60 * 60 * 1000
-  const day = new Date(base)
-  const month = String(day.getUTCMonth() + 1).padStart(2, '0')
-  const date = String(day.getUTCDate()).padStart(2, '0')
-  return `${day.getUTCFullYear()}-${month}-${date}`
-}
 
 function todayText(box: Harness): string {
   const file = todayFile(box.workspace)
@@ -71,12 +60,6 @@ function caretLine(page: Page): Promise<string> {
     const element = node instanceof Element ? node : node?.parentElement
     return element?.closest('.cm-line')?.textContent ?? ''
   })
-}
-
-async function selectEndOfBuffer(window: Page, characters: number): Promise<void> {
-  await window.locator('#editor .cm-content').click()
-  await window.keyboard.press(`${mod}+ArrowDown`)
-  for (let step = 0; step < characters; step += 1) await window.keyboard.press('Shift+ArrowLeft')
 }
 
 test('⌘N captures one line from the editor, creates today and shows the live date badge', async () => {
@@ -176,6 +159,175 @@ test('⌘N from the sidebar, switcher and search restores exact focus on Esc and
   await openCapture(window)
   await window.keyboard.press('Escape')
   await expect(window.locator('#editor .cm-content')).toBeFocused()
+
+  await app.close()
+})
+
+test('⌘N from the switcher and search submits with Enter and restores the editor', async () => {
+  const box = harness()
+  boxes.push(box)
+  const { app, window } = await open(box)
+  await window.locator('#editor .cm-content').click()
+
+  // Switcher: replace ⌘K with capture, then Enter writes and hands the editor back.
+  await window.keyboard.press(`${mod}+k`)
+  await expect(window.locator('.overlay')).toHaveAttribute('aria-label', 'Switch Document')
+  await openCapture(window)
+  await window.locator('.overlay-input').fill('From switcher 2030-04-05')
+  await window.keyboard.press('Enter')
+  await expect(window.locator('.overlay')).toHaveCount(0)
+  await expect
+    .poll(() => todayText(box))
+    .toContain('# From switcher\ndeadline:: 2030-04-05\n')
+  await expect(window.locator('#editor .cm-content')).toBeFocused()
+
+  // Search: the same path from ⌘F.
+  await window.keyboard.press(`${mod}+f`)
+  await expect(window.locator('.overlay')).toHaveAttribute('aria-label', 'Search Workspace')
+  await openCapture(window)
+  await window.locator('.overlay-input').fill('From search 2030-05-06')
+  await window.keyboard.press('Enter')
+  await expect(window.locator('.overlay')).toHaveCount(0)
+  await expect.poll(() => todayText(box)).toContain('# From search\ndeadline:: 2030-05-06\n')
+  await expect(window.locator('#editor .cm-content')).toBeFocused()
+
+  await app.close()
+})
+
+test('⌘N from a dynamic sidebar row returns focus to that row after the list re-renders', async () => {
+  const box = harness()
+  boxes.push(box)
+  writeFileSync(join(box.workspace, 'Notes.md'), '# Notes\n\nsome notes\n', 'utf8')
+  const { app, window } = await open(box)
+
+  await openSidebar(window)
+  const notesRow = window.locator('#sidebar-documents .sidebar-row').filter({ hasText: 'Notes' })
+  await notesRow.click()
+  await expect(window.locator('#doc-title')).toHaveText('Notes')
+  await notesRow.focus()
+  await expect(notesRow).toBeFocused()
+
+  await openCapture(window)
+  await window.locator('.overlay-input').fill('From a sidebar row 2030-06-07')
+  await window.keyboard.press('Enter')
+  await expect
+    .poll(() => todayText(box))
+    .toContain('# From a sidebar row\ndeadline:: 2030-06-07\n')
+
+  // The sidebar rebuilt its list during the write; focus follows the same
+  // Document row, not the detached button that held it before.
+  await expect(notesRow).toBeFocused()
+  await expect(notesRow).toHaveAttribute('data-document-path', join(box.workspace, 'Notes.md'))
+
+  await app.close()
+})
+
+test('capturing into an open Daily Document keeps folds, selection, scroll and undo', async () => {
+  const box = harness()
+  boxes.push(box)
+
+  const source = ['# Alpha', 'alpha one', 'alpha two', '', '# Omega', 'omega body']
+  for (let index = 1; index <= 140; index += 1) source.push(`filler ${index}`)
+  writeFileSync(todayFile(box.workspace), `${source.join('\n')}\n`, 'utf8')
+
+  const { app, window } = await open(box)
+
+  // Fold Alpha's subtree, then work at the end of the buffer.
+  await window.locator('#editor .cm-content').click()
+  await window.keyboard.press(`${mod}+ArrowUp`)
+  await window.locator('#editor .cm-line').filter({ hasText: '# Alpha' }).click()
+  await window.keyboard.press('Alt+ArrowLeft')
+  await expect
+    .poll(() => window.locator('.fold-marker[data-folded="true"]').count())
+    .toBeGreaterThan(0)
+
+  await window.locator('#editor .cm-content').click()
+  await window.keyboard.press(`${mod}+ArrowDown`)
+  await window.keyboard.type('UNSAVED')
+  for (let step = 0; step < 'UNSAVED'.length; step += 1) {
+    await window.keyboard.press('Shift+ArrowLeft')
+  }
+  const selectionBefore = await selectedText(window)
+  const scrollBefore = await editorScrollTop(window)
+  expect(selectionBefore).toBe('UNSAVED')
+  expect(scrollBefore).toBeGreaterThan(0)
+
+  await openCapture(window)
+  await window.locator('.overlay-input').fill('Folded capture 2030-07-08')
+  await window.keyboard.press('Enter')
+
+  await expect
+    .poll(() => todayText(box))
+    .toContain('# Folded capture\ndeadline:: 2030-07-08\n')
+  await expect(window.locator('#banner')).toBeHidden()
+  await expect(window.locator('#editor .cm-content')).toBeFocused()
+  await expect.poll(() => selectedText(window)).toBe(selectionBefore)
+  await expect.poll(() => editorScrollTop(window)).toBe(scrollBefore)
+
+  // The append did not enter undo history, so ⌘Z still undoes the typed edit.
+  await window.keyboard.press(`${mod}+z`)
+  await expect.poll(async () => (await editorText(window)).includes('UNSAVED')).toBe(false)
+  await expect.poll(() => todayText(box)).toContain('# Folded capture')
+
+  // Scrolling back to the fold proves the subtree stayed collapsed.
+  await window.locator('#editor .cm-scroller').evaluate((element) => {
+    if (element instanceof HTMLElement) element.scrollTop = 0
+  })
+  await expect
+    .poll(() => window.locator('.fold-marker[data-folded="true"]').count())
+    .toBeGreaterThan(0)
+
+  await app.close()
+})
+
+test('⌘N while capture is already open keeps the typed line', async () => {
+  const box = harness()
+  boxes.push(box)
+  const { app, window } = await open(box)
+
+  await openCapture(window)
+  const input = window.locator('.overlay-input')
+  await input.fill('keep these words')
+
+  await window.keyboard.press(`${mod}+n`)
+  await expect(window.locator('.overlay')).toHaveCount(1)
+  await expect(input).toBeFocused()
+  await expect(input).toHaveValue('keep these words')
+
+  await window.keyboard.press('Escape')
+  await expect(window.locator('.overlay')).toHaveCount(0)
+  expect(todayExists(box)).toBe(false)
+
+  await app.close()
+})
+
+test('a failed open-buffer save reverts the capture instead of duplicating it', async () => {
+  const box = harness()
+  boxes.push(box)
+  writeFileSync(todayFile(box.workspace), '# Original\n\nbody\n', 'utf8')
+  const { app, window } = await open(box)
+
+  // The disk moves under the clean editor, so the next write is a conflict.
+  writeFileSync(todayFile(box.workspace), '# External\n\nchanged on disk\n', 'utf8')
+
+  await openCapture(window)
+  const input = window.locator('.overlay-input')
+  await input.fill('Conflicting capture 2030-08-09')
+  await window.keyboard.press('Enter')
+
+  // The overlay stays open, the buffer is exactly where it was, and a retry
+  // cannot append the same Node a second time.
+  await expect(window.locator('.overlay')).toHaveCount(1)
+  await expect(window.locator('#reveal .reveal-message')).toContainText('changed on disk')
+  await expect.poll(async () => (await editorText(window)).includes('Conflicting capture')).toBe(false)
+
+  await window.keyboard.press('Enter')
+  await expect(window.locator('.overlay')).toHaveCount(1)
+  await expect.poll(async () => (await editorText(window)).includes('Conflicting capture')).toBe(false)
+
+  await window.keyboard.press('Escape')
+  await expect(window.locator('.overlay')).toHaveCount(0)
+  expect(readFileSync(todayFile(box.workspace), 'utf8')).toContain('External')
 
   await app.close()
 })

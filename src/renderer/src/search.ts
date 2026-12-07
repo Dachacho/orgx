@@ -26,6 +26,7 @@ function createRow(display: string): OverlayRow {
 
 export function createSearchConfig(actions: SearchActions): OverlayConfig {
   return {
+    kind: 'list',
     label: 'Search Workspace',
     placeholder: 'Search the Workspace…',
     empty: (query) => (query.trim() === '' ? 'Type to search the Workspace.' : null),

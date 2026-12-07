@@ -1274,7 +1274,6 @@ main {
 }
 
 .overlay-input-bar {
-  position: relative;
   flex: none;
   display: flex;
   align-items: center;
@@ -1296,10 +1295,6 @@ main {
   outline: none;
 }
 
-.overlay-input-bar-with-badge .overlay-input {
-  padding-right: 96px;
-}
-
 /* Capture is one line: no hairline for rows that do not exist. */
 .overlay-input-bar-solo {
   border-bottom: 0;
@@ -1310,8 +1305,8 @@ main {
 }
 
 .overlay-badge {
-  position: absolute;
-  right: 12px;
+  flex: none;
+  margin-right: 12px;
   padding: 1px 6px;
   border-radius: 4px;
   background: var(--keycap-bg);
@@ -1320,6 +1315,7 @@ main {
   font-size: 11px;
   line-height: 1.35;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
   pointer-events: none;
 }
 

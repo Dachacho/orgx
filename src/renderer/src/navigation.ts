@@ -42,7 +42,12 @@ import type { SaveBanner } from './banner'
 import { appendCaptureNode } from './capture'
 import type { EditorPosition, OutlineEditor } from './editor'
 import type { RevealLine } from './reveal'
-import { createSaveController, reasonOf, type SaveController } from './save-controller'
+import {
+  createSaveController,
+  CONFLICT_REASON,
+  reasonOf,
+  type SaveController
+} from './save-controller'
 import type { Sidebar } from './sidebar'
 import type { InlineTitle, TitleCommitResult } from './title'
 import { createUndoPersistence, type UndoPersistence } from './undo-persistence'
@@ -687,14 +692,23 @@ export function createNavigator(options: NavigatorOptions): Navigator {
       // to the live buffer, and let the one save path write the whole thing.
       if (current.documentPath === documentPath) {
         if (save === null) return false
+        if (save.isConflicted()) {
+          reveal.flash(CONFLICT_REASON)
+          return false
+        }
 
-        const nextBody = appendCaptureNode(editor.text(), line)
-        if (nextBody === null) return false
+        const previousBody = editor.text()
+        const nextBody = appendCaptureNode(previousBody, line)
+        if (nextBody === null || !nextBody.startsWith(previousBody)) return false
 
-        editor.replaceDoc(nextBody)
+        const suffix = nextBody.slice(previousBody.length)
+        editor.appendDoc(suffix)
 
         const flushed = await save.flushNow()
         if (!flushed.ok) {
+          // Put the live buffer back exactly where it was; Esc then leaves
+          // nothing written and a retried Enter cannot append twice.
+          editor.trimDocEnd(suffix.length)
           reveal.flash(flushed.reason)
           return false
         }

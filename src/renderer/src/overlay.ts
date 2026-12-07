@@ -4,6 +4,8 @@
  * rhythm; the caller owns what the rows mean.
  */
 
+import type { RevealContextId } from './reveal'
+
 export interface OverlayDetail {
   text: string
   matchStart: number
@@ -25,25 +27,33 @@ export interface OverlayRow {
   run: () => void
 }
 
-export interface OverlayConfig {
+interface OverlayBase {
   label: string
   placeholder: string
   initialQuery?: string
-  /** Omitted by the capture overlay, which is one input line and nothing else. */
-  rows?: (query: string) => OverlayRow[] | Promise<OverlayRow[]>
-  /** The calm line shown when there is nothing to list. */
-  empty?: (query: string) => string | null
-  /** A live badge inside the input bar, e.g. the parsed capture date. */
-  badge?: (query: string) => string | null
-  /**
-   * Enter's action for an overlay without rows. Resolves true when the overlay
-   * should close; false keeps the words in place for another try.
-   */
-  submit?: (query: string) => boolean | Promise<boolean>
   /** The Reveal context this overlay claims. */
-  revealZone?: string
+  revealZone?: RevealContextId
   onClose?: () => void
 }
+
+/** A palette that lists rows and opens the active one with Enter. */
+export interface OverlayListConfig extends OverlayBase {
+  kind: 'list'
+  rows: (query: string) => OverlayRow[] | Promise<OverlayRow[]>
+  /** The calm line shown when there is nothing to list. */
+  empty?: (query: string) => string | null
+}
+
+/** One input line that submits its text; Enter's effect belongs to the caller. */
+export interface OverlaySubmitConfig extends OverlayBase {
+  kind: 'submit'
+  /** A live badge inside the input bar, e.g. the parsed capture date. */
+  badge?: (query: string) => string | null
+  /** Resolves true when the overlay should close; false keeps the words for another try. */
+  submit: (query: string) => boolean | Promise<boolean>
+}
+
+export type OverlayConfig = OverlayListConfig | OverlaySubmitConfig
 
 let overlayId = 0
 
@@ -62,6 +72,11 @@ export class OverlayHost {
 
   isOpen(): boolean {
     return this.root !== null
+  }
+
+  /** The Reveal context the open overlay claims, or null when closed. */
+  zone(): RevealContextId | null {
+    return this.config?.revealZone ?? null
   }
 
   open(config: OverlayConfig): void {
@@ -88,7 +103,7 @@ export class OverlayHost {
 
     const inputBar = document.createElement('div')
     inputBar.className = 'overlay-input-bar'
-    if (config.rows === undefined) inputBar.classList.add('overlay-input-bar-solo')
+    if (config.kind !== 'list') inputBar.classList.add('overlay-input-bar-solo')
 
     const input = document.createElement('input')
     input.className = 'overlay-input'
@@ -97,7 +112,7 @@ export class OverlayHost {
     input.value = config.initialQuery ?? ''
     input.autocomplete = 'off'
     input.spellcheck = false
-    if (config.rows !== undefined) {
+    if (config.kind === 'list') {
       input.setAttribute('aria-controls', listId)
       input.setAttribute('aria-autocomplete', 'list')
       input.setAttribute('role', 'combobox')
@@ -109,10 +124,7 @@ export class OverlayHost {
     const badge = document.createElement('span')
     badge.className = 'overlay-badge'
     badge.hidden = true
-    if (config.badge !== undefined) {
-      inputBar.classList.add('overlay-input-bar-with-badge')
-      inputBar.append(badge)
-    }
+    if (config.kind === 'submit' && config.badge !== undefined) inputBar.append(badge)
 
     const list = document.createElement('ul')
     list.className = 'overlay-list'
@@ -129,7 +141,7 @@ export class OverlayHost {
 
     this.root = root
     this.input = input
-    this.badge = config.badge === undefined ? null : badge
+    this.badge = config.kind === 'submit' && config.badge !== undefined ? badge : null
     this.list = list
     this.emptyLine = empty
 
@@ -160,7 +172,7 @@ export class OverlayHost {
 
       if (event.key === 'Enter') {
         event.preventDefault()
-        if (this.config?.submit !== undefined) void this.submit()
+        if (this.config?.kind === 'submit') void this.submit()
         else this.activate(this.active)
         return
       }
@@ -195,29 +207,61 @@ export class OverlayHost {
 
     // Focus first, then let the caller restore caret and scroll after the
     // browser has moved focus; otherwise focusing would undo the restore.
-    if (this.previousFocus !== null && this.previousFocus.isConnected) {
-      this.previousFocus.focus()
-    }
+    const target = this.focusTarget()
+    if (target !== null) target.focus()
     this.previousFocus = null
 
     config?.onClose?.()
   }
 
+  /**
+   * Where focus should land after the overlay closes. A caller may rebuild the
+   * list under the overlay (the sidebar and Agenda do), detaching the element
+   * that had focus. The stable data attributes identify its replacement, so
+   * focus follows the thing the person was on rather than the node itself.
+   */
+  private focusTarget(): HTMLElement | null {
+    const previous = this.previousFocus
+    if (previous === null) return null
+    if (previous.isConnected) return previous
+
+    const anchor = previous.closest<HTMLElement>('[data-document-path], [data-nav]')
+    if (anchor === null) return null
+
+    const documentPath = anchor.dataset.documentPath
+    const nav = anchor.dataset.nav
+    const offset = anchor.dataset.offset
+
+    if (documentPath !== undefined) {
+      const selector =
+        `[data-document-path=${JSON.stringify(documentPath)}]` +
+        (offset === undefined ? '' : `[data-offset=${JSON.stringify(offset)}]`)
+      return document.querySelector<HTMLElement>(selector)
+    }
+
+    if (nav !== undefined) {
+      return document.querySelector<HTMLElement>(`[data-nav=${JSON.stringify(nav)}]`)
+    }
+
+    return null
+  }
+
   /** Render the optional live badge; an invalid or partial date shows none. */
   private renderBadge(query: string): void {
     const badge = this.badge
-    if (badge === null) return
+    const config = this.config
+    if (badge === null || config?.kind !== 'submit') return
 
-    const label = this.config?.badge?.(query) ?? null
+    const label = config.badge?.(query) ?? null
     badge.textContent = label ?? ''
     badge.hidden = label === null
   }
 
-  /** Enter for an overlay without rows: the caller decides whether it closes. */
+  /** Enter for a submit overlay: the caller decides whether it closes. */
   private async submit(): Promise<void> {
     const config = this.config
     const input = this.input
-    if (config?.submit === undefined || input === null || this.submitting) return
+    if (config?.kind !== 'submit' || input === null || this.submitting) return
 
     this.submitting = true
     let accepted = false
@@ -238,14 +282,14 @@ export class OverlayHost {
 
     const token = ++this.token
     let rows: OverlayRow[]
-    if (config.rows === undefined) {
-      rows = []
-    } else {
+    if (config.kind === 'list') {
       try {
         rows = await config.rows(query)
       } catch {
         rows = []
       }
+    } else {
+      rows = []
     }
 
     if (token !== this.token || this.root === null) return
@@ -316,7 +360,8 @@ export class OverlayHost {
     list.hidden = items.length === 0
     this.input?.setAttribute('aria-activedescendant', items[this.active]?.id ?? '')
 
-    const message = this.config?.empty?.(query) ?? null
+    const config = this.config
+    const message = config?.kind === 'list' ? config.empty?.(query) ?? null : null
     empty.textContent = message ?? ''
     empty.hidden = message === null || items.length > 0
   }

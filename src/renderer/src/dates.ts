@@ -49,6 +49,57 @@ const WEEKDAY_NAMES = [
 
 const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000
 
+/** Characters that bind a date phrase to a neighbouring token. */
+const TOKEN_CHARACTER = '[A-Za-z0-9-]'
+
+function alternation(names: readonly string[]): string {
+  return [...names, ...names.map((name) => name.slice(0, 3))]
+    .filter((word, index, all) => all.indexOf(word) === index)
+    .sort((left, right) => right.length - left.length)
+    .join('|')
+}
+
+const MONTH_WORDS = alternation(MONTH_NAMES)
+const WEEKDAY_WORDS = alternation(WEEKDAY_NAMES)
+
+/**
+ * The phrases `parseDeadlineInput` understands, matched inside a longer line.
+ * The boundaries exclude alphanumerics and hyphens, so `2026-12-01-v2`,
+ * `ticket-2026-12-01` and `dec 11-15` stay literal instead of leaving a broken
+ * fragment behind.
+ */
+const DATE_PHRASE_SOURCES: readonly string[] = [
+  `(?<!${TOKEN_CHARACTER})\\d{4}-\\d{2}-\\d{2}(?!${TOKEN_CHARACTER})`,
+  `(?<!${TOKEN_CHARACTER})(?:${MONTH_WORDS})\\.?[ \\t]+\\d{1,2}(?:st|nd|rd|th)?(?!${TOKEN_CHARACTER})`,
+  `(?<!${TOKEN_CHARACTER})tomorrow(?!${TOKEN_CHARACTER})`,
+  `(?<!${TOKEN_CHARACTER})next[ \\t]+(?:${WEEKDAY_WORDS})(?!${TOKEN_CHARACTER})`
+]
+
+/** One date phrase found in a longer line. */
+export interface DatePhrase {
+  index: number
+  text: string
+  iso: string
+}
+
+/** Every parseable date phrase in the line, leftmost first. */
+export function findDatePhrases(text: string, now: Date = new Date()): DatePhrase[] {
+  const found: DatePhrase[] = []
+
+  for (const source of DATE_PHRASE_SOURCES) {
+    const pattern = new RegExp(source, 'gi')
+    let match: RegExpExecArray | null
+    while ((match = pattern.exec(text)) !== null) {
+      const iso = parseDeadlineInput(match[0], now)
+      if (iso !== null) found.push({ index: match.index, text: match[0], iso })
+    }
+  }
+
+  return found.sort(
+    (left, right) => left.index - right.index || right.text.length - left.text.length
+  )
+}
+
 function pad(value: number, length = 2): string {
   return String(value).padStart(length, '0')
 }

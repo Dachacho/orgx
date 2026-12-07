@@ -7,7 +7,7 @@
  * without a DOM, a clock or a file.
  */
 
-import { formatCalendarDayLabel, parseDeadlineInput } from './dates'
+import { findDatePhrases, formatCalendarDayLabel } from './dates'
 import type { OverlayConfig } from './overlay'
 
 export interface CaptureParse {
@@ -19,46 +19,6 @@ export interface CaptureParse {
   badge: string | null
 }
 
-const MONTH_WORDS =
-  'january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|oct|nov|dec'
-
-const WEEKDAY_WORDS =
-  'sunday|monday|tuesday|wednesday|thursday|friday|saturday|sun|mon|tue|wed|thu|fri|sat'
-
-/**
- * The phrases the deadline parser already understands, matched as whole words
- * inside a longer capture line. A match that the parser rejects (`dec 99`,
- * `2026-02-30`) is not extracted; it stays literal text with no badge.
- */
-const DATE_PHRASES: readonly RegExp[] = [
-  /\b\d{4}-\d{2}-\d{2}\b/,
-  new RegExp(`\\b(?:${MONTH_WORDS})\\.?[ \\t]+\\d{1,2}(?:st|nd|rd|th)?\\b`),
-  /\btomorrow\b/,
-  new RegExp(`\\bnext[ \\t]+(?:${WEEKDAY_WORDS})\\b`)
-]
-
-interface DatePhrase {
-  index: number
-  text: string
-  iso: string
-}
-
-/** Every parseable date phrase in the line, leftmost first. */
-function datePhrases(text: string, now: Date): DatePhrase[] {
-  const found: DatePhrase[] = []
-
-  for (const source of DATE_PHRASES) {
-    const pattern = new RegExp(source.source, 'gi')
-    let match: RegExpExecArray | null
-    while ((match = pattern.exec(text)) !== null) {
-      const iso = parseDeadlineInput(match[0], now)
-      if (iso !== null) found.push({ index: match.index, text: match[0], iso })
-    }
-  }
-
-  return found.sort((left, right) => left.index - right.index)
-}
-
 /**
  * Read a capture line. Returns null when nothing would be written: blank
  * whitespace, or a line that is only a date and so has no heading left.
@@ -67,7 +27,7 @@ export function parseCapture(line: string, now: Date = new Date()): CaptureParse
   const text = line.replace(/\s+/g, ' ').trim()
   if (text === '') return null
 
-  const phrase = datePhrases(text, now)[0]
+  const phrase = findDatePhrases(text, now)[0]
   if (phrase === undefined) return { heading: text, deadline: null, badge: null }
 
   const heading = `${text.slice(0, phrase.index)} ${text.slice(phrase.index + phrase.text.length)}`
@@ -120,6 +80,7 @@ export interface CaptureActions {
 /** The `⌘N` overlay: one input line, a live date badge, and nothing else. */
 export function createCaptureConfig(actions: CaptureActions): OverlayConfig {
   return {
+    kind: 'submit',
     label: 'Quick capture',
     placeholder: 'Capture to today…',
     revealZone: 'capture',

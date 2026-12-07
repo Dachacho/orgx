@@ -100,6 +100,21 @@ describe('parseCapture', () => {
     })
   })
 
+  it('keeps dates glued to hyphens or alphanumerics literal', () => {
+    for (const line of [
+      'Review 2026-12-01-v2',
+      'ticket-2026-12-01',
+      'Trip dec 11-15',
+      'v2-2026-12-01 review'
+    ]) {
+      expect(parseCapture(line, monday), line).toEqual({
+        heading: line,
+        deadline: null,
+        badge: null
+      })
+    }
+  })
+
   it('returns null for whitespace or date-only input instead of an empty heading', () => {
     expect(parseCapture('', monday)).toBeNull()
     expect(parseCapture('   ', monday)).toBeNull()

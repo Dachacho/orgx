@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import {
   cleanupBoxes,
   harness,
+  isoDay,
   open,
   todayFile,
   type Harness
@@ -13,17 +14,6 @@ const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
 
 const boxes: Harness[] = []
 test.afterEach(() => cleanupBoxes(boxes))
-
-/** A local calendar day offset, built without parsing `YYYY-MM-DD` as UTC. */
-function isoDay(offset: number): string {
-  const now = new Date()
-  const base =
-    Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) + offset * 24 * 60 * 60 * 1000
-  const day = new Date(base)
-  const month = String(day.getUTCMonth() + 1).padStart(2, '0')
-  const date = String(day.getUTCDate()).padStart(2, '0')
-  return `${day.getUTCFullYear()}-${month}-${date}`
-}
 
 function workSource(): string {
   return [

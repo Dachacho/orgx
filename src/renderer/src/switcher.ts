@@ -30,6 +30,7 @@ function actionRow(id: string, label: string, run: () => void): OverlayRow {
 
 export function createSwitcherConfig(actions: SwitcherActions): OverlayConfig {
   return {
+    kind: 'list',
     label: 'Switch Document',
     placeholder: 'Switch to a Document or Node…',
     empty: () => null,

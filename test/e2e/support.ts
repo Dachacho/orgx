@@ -54,6 +54,17 @@ export function todayFile(workspace: string): string {
   return join(workspace, `${now.getFullYear()}-${month}-${day}.md`)
 }
 
+/** A local calendar day offset, built without parsing `YYYY-MM-DD` as UTC. */
+export function isoDay(offset: number): string {
+  const now = new Date()
+  const base =
+    Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) + offset * 24 * 60 * 60 * 1000
+  const day = new Date(base)
+  const month = String(day.getUTCMonth() + 1).padStart(2, '0')
+  const date = String(day.getUTCDate()).padStart(2, '0')
+  return `${day.getUTCFullYear()}-${month}-${date}`
+}
+
 export function countLines(file: string): number {
   try {
     return readFileSync(file, 'utf8').split('\n').filter(Boolean).length

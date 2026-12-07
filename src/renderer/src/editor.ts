@@ -79,6 +79,18 @@ export interface OutlineEditor {
    */
   replaceDoc: (text: string) => void
   /**
+   * Append bytes at the end of the buffer without moving the selection,
+   * touching existing text or folds, or entering undo history. Capture uses
+   * this so a live Daily Document keeps its place and its folds.
+   */
+  appendDoc: (suffix: string) => void
+  /**
+   * Remove bytes from the end of the buffer, mirroring `appendDoc` for a write
+   * that failed. Existing text, selection and folds stay untouched and the
+   * rollback never enters undo history.
+   */
+  trimDocEnd: (length: number) => void
+  /**
    * Swap to another Document in the same view: its buffer, its persisted undo
    * history, and an optional position to land on. The view itself is reused,
    * so the editor never flickers back to an empty frame.
@@ -309,6 +321,22 @@ export function createOutlineEditor(options: OutlineEditorOptions): OutlineEdito
         changes: { from: 0, to: current.length, insert: text },
         selection: { anchor: head },
         scrollIntoView: true,
+        annotations: Transaction.addToHistory.of(false)
+      })
+    },
+    appendDoc: (suffix: string) => {
+      if (suffix === '') return
+      view.dispatch({
+        changes: { from: view.state.doc.length, insert: suffix },
+        annotations: Transaction.addToHistory.of(false)
+      })
+    },
+    trimDocEnd: (length: number) => {
+      const doc = view.state.doc
+      const remove = Math.min(Math.max(0, length), doc.length)
+      if (remove === 0) return
+      view.dispatch({
+        changes: { from: doc.length - remove, to: doc.length, insert: '' },
         annotations: Transaction.addToHistory.of(false)
       })
     },

@@ -9,18 +9,28 @@ export interface RevealCommand {
 }
 
 /** All the commands available in each focus context, keyed by context name. */
-export type RevealContexts = Readonly<Record<string, readonly RevealCommand[]>>
+export const REVEAL_CONTEXT_IDS = ['outline', 'overlay', 'capture', 'agenda'] as const
+
+/** The fixed set of focus contexts the reveal line can show. */
+export type RevealContextId = (typeof REVEAL_CONTEXT_IDS)[number]
+
+export type RevealContexts = Readonly<Record<RevealContextId, readonly RevealCommand[]>>
 
 /** The attribute an overlay puts on its root to claim the reveal line. */
 export const REVEAL_ZONE_ATTRIBUTE = 'data-reveal-zone'
 
 /** Overlay contexts that hand the line back when focus leaves their root. */
-const TRANSIENT_CONTEXTS: ReadonlySet<string> = new Set(['overlay', 'capture'])
+const TRANSIENT_CONTEXTS: ReadonlySet<RevealContextId> = new Set(['overlay', 'capture'])
+
+function isRevealContext(value: string): value is RevealContextId {
+  return (REVEAL_CONTEXT_IDS as readonly string[]).includes(value)
+}
 
 /** The zone the focused element belongs to, if any. */
-export function revealZoneOf(target: EventTarget | null): string | null {
+export function revealZoneOf(target: EventTarget | null): RevealContextId | null {
   if (!(target instanceof Element)) return null
-  return target.closest(`[${REVEAL_ZONE_ATTRIBUTE}]`)?.getAttribute(REVEAL_ZONE_ATTRIBUTE) ?? null
+  const zone = target.closest(`[${REVEAL_ZONE_ATTRIBUTE}]`)?.getAttribute(REVEAL_ZONE_ATTRIBUTE)
+  return zone !== null && zone !== undefined && isRevealContext(zone) ? zone : null
 }
 
 function renderCommand(command: RevealCommand, index: number): HTMLElement[] {
@@ -78,7 +88,13 @@ export class RevealLine {
     // Leaving an overlay for chrome without its own context hands the line
     // back to the editor's hints instead of stranding overlay keys there.
     const context = this.element.dataset.revealContext
-    if (context !== undefined && TRANSIENT_CONTEXTS.has(context)) this.show(this.fallback)
+    if (
+      context !== undefined &&
+      isRevealContext(context) &&
+      TRANSIENT_CONTEXTS.has(context)
+    ) {
+      this.show(this.fallback)
+    }
   }
 
   private readonly handleKeyDown = (): void => {
@@ -88,7 +104,7 @@ export class RevealLine {
   constructor(
     private readonly element: HTMLElement,
     private readonly contexts: RevealContexts,
-    private readonly fallback: string
+    private readonly fallback: RevealContextId
   ) {
     this.save = document.createElement('span')
     this.save.className = 'reveal-save'
@@ -108,6 +124,8 @@ export class RevealLine {
   }
 
   show(context: string): void {
+    if (!isRevealContext(context)) return
+
     const commands = this.contexts[context]
     if (commands === undefined) return
 

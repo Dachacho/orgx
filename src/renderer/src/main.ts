@@ -191,6 +191,9 @@ async function start(): Promise<void> {
    * after the buffer may have changed under the overlay.
    */
   function openCapture(): void {
+    // `⌘N` while capture is already open keeps the typed line intact.
+    if (overlay.zone() === 'capture') return
+
     const selection = editor.selection()
     const editorScrollTop = editor.scrollTop()
     const agendaScrollTop = currentNavigator.isAgendaOpen() ? agendaViewElement.scrollTop : null
