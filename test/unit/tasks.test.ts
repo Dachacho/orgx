@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { applyEdits } from '../../src/renderer/src/structure'
 import {
+  backspacePastProperties,
   cycleState,
   enterPastProperties,
   readNodeDeadline,
@@ -235,6 +236,37 @@ describe('enterPastProperties', () => {
   it('falls through on a heading whose properties are not directly beneath it', () => {
     const source = '## Task\nbody\ndeadline:: 2026-12-01\n'
     expect(enterPastProperties(source, after(source, '## Task'))).toBeNull()
+  })
+})
+
+describe('backspacePastProperties', () => {
+  it('removes an empty trailing line after a hidden deadline and lands at the heading end', () => {
+    const source = '## TODO buy milk\ndeadline:: 2026-12-08\n'
+    const result = backspacePastProperties(source, source.length)
+    expect(result).not.toBeNull()
+    expect(applyEdits(source, result!.changes)).toBe('## TODO buy milk\ndeadline:: 2026-12-08')
+    expect(result!.selection).toBe('## TODO buy milk'.length)
+  })
+
+  it('removes an empty line between a hidden deadline and the body without touching the deadline', () => {
+    const source = '## TODO buy milk\ndeadline:: 2026-12-08\n\nbody\n'
+    const pos = '## TODO buy milk\ndeadline:: 2026-12-08\n'.length
+    const result = backspacePastProperties(source, pos)
+    expect(result).not.toBeNull()
+    expect(applyEdits(source, result!.changes)).toBe('## TODO buy milk\ndeadline:: 2026-12-08\nbody\n')
+    expect(result!.selection).toBe('## TODO buy milk'.length)
+  })
+
+  it('jumps to the heading end instead of merging body text onto a hidden deadline', () => {
+    const source = '## TODO buy milk\ndeadline:: 2026-12-08\nbody\n'
+    const pos = '## TODO buy milk\ndeadline:: 2026-12-08\n'.length
+    const result = backspacePastProperties(source, pos)
+    expect(result).toEqual({ changes: [], selection: '## TODO buy milk'.length })
+  })
+
+  it('falls through for an unparseable deadline so raw text stays normally editable', () => {
+    const source = '## TODO buy milk\ndeadline:: someday\n'
+    expect(backspacePastProperties(source, source.length)).toBeNull()
   })
 })
 

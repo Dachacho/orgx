@@ -372,3 +372,26 @@ test('a deadline lands under the caret Node, ahead of body text, and is one undo
 
   await app.close()
 })
+
+test('Backspace from the new body line returns to the heading without revealing raw deadline::', async () => {
+  const box = harness()
+  boxes.push(box)
+  const source = '## TODO buy milk\ndeadline:: 2026-12-08\n'
+
+  const { app, window } = await start(box, source)
+
+  await clickHeading(window, '## TODO buy milk')
+  await window.keyboard.press('End')
+  await window.keyboard.press('Enter')
+  await window.keyboard.press('Backspace')
+
+  // The raw deadline:: line stays tucked away and the chip stays on the heading.
+  await expect(window.locator('#editor .deadline-chip')).toBeVisible()
+  await expect(window.locator('#editor .cm-line', { hasText: 'deadline::' })).toHaveCount(0)
+
+  // Typing now appends to the heading title, never to the deadline line.
+  await window.keyboard.type('!')
+  await expect.poll(() => file(box)).toBe('## TODO buy milk!\ndeadline:: 2026-12-08\n')
+
+  await app.close()
+})

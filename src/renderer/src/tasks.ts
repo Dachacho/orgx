@@ -7,6 +7,7 @@
  */
 
 import { outlineHeadings, type OutlineHeading } from '../../shared/markdown'
+import { parseDeadlineDate } from './dates'
 import { nodeIndexAt, type StructuralEdit } from './structure'
 
 export type TaskResult =
@@ -226,4 +227,44 @@ export function enterPastProperties(source: string, position: number): BodyEntry
     changes: [{ from: block.end, to: block.end, insert: newline }],
     selection: atLineStart ? block.end : block.end + newline.length
   }
+}
+
+/**
+ * Backspace at column 0 of the line directly after a hidden parseable
+ * `deadline::` line: remove an empty body line (or stop before merging text
+ * into `deadline::`) and place the caret cleanly at the end of the heading.
+ */
+export function backspacePastProperties(source: string, position: number): BodyEntry | null {
+  const heading = headingAt(source, position)
+  if (heading === null) return null
+
+  const block = readPropertyBlock(source, heading)
+  const last = block.properties[block.properties.length - 1]
+  if (last === undefined || position !== block.end || last.ending === '') return null
+  if (last.key !== 'deadline') return null
+  if (parseDeadlineDate(source.slice(last.valueFrom, last.textEnd).trim()) === null) return null
+
+  let textEnd = position
+  while (textEnd < source.length && source[textEnd] !== '\n' && source[textEnd] !== '\r') {
+    textEnd += 1
+  }
+  const ending = endingAt(source, textEnd)
+
+  if (textEnd === position) {
+    // Empty line at EOF: drop the trailing newline after `deadline::`.
+    if (ending === '') {
+      return {
+        changes: [{ from: last.textEnd, to: block.end, insert: '' }],
+        selection: heading.lineEnd
+      }
+    }
+    // Empty line followed by more content: drop just this empty line.
+    return {
+      changes: [{ from: position, to: position + ending.length, insert: '' }],
+      selection: heading.lineEnd
+    }
+  }
+
+  // Non-empty body line: never merge body text onto `deadline:: YYYY-MM-DD`.
+  return { changes: [], selection: heading.lineEnd }
 }

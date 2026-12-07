@@ -33,6 +33,7 @@ import { formatDeadline, parseDeadlineDate, parseDeadlineInput } from './dates'
 import { outlineOf } from './outline'
 import { nodeIndexAt } from './structure'
 import {
+  backspacePastProperties,
   cycleState,
   enterPastProperties,
   readNodeDeadline,
@@ -452,12 +453,49 @@ function buildTaskDecorations(state: EditorState, notice: Notice): DecorationSet
   return Decoration.set(decorations, true)
 }
 
+function buildHiddenDeadlineRanges(state: EditorState): DecorationSet {
+  const source = state.doc.toString()
+  const open = state.field(deadlineEditor)
+  const head = state.selection.main.head
+  const ranges: Range<Decoration>[] = []
+
+  for (const heading of outlineOf(state)) {
+    const deadline = readNodeDeadline(source, heading)
+    if (deadline === null) continue
+
+    const editing = open !== null && open.headingFrom === heading.from
+    if (!editing) {
+      const value = deadlineValue(source, deadline)
+      if (parseDeadlineDate(value) === null) continue
+      if (head >= deadline.from && head <= deadline.textEnd) continue
+    }
+
+    const hidden = hiddenLine(state, deadline)
+    if (hidden !== null) ranges.push(hidden)
+  }
+
+  return Decoration.set(ranges, true)
+}
+
 /**
  * The decoration set lives in a field because collapsing the deadline line
  * replaces a line break, which CodeMirror refuses to take from a plugin.
+ * Exposing hidden deadline spans as atomic ranges keeps arrow navigation from
+ * landing inside a collapsed `deadline::` line.
  */
 function taskDecorations(notice: Notice): Extension {
-  return StateField.define<DecorationSet>({
+  const hiddenField = StateField.define<DecorationSet>({
+    create: (state) => buildHiddenDeadlineRanges(state),
+    update: (value, transaction) => {
+      const changed =
+        transaction.docChanged ||
+        transaction.selection !== undefined ||
+        transaction.effects.length > 0
+      return changed ? buildHiddenDeadlineRanges(transaction.state) : value
+    }
+  })
+
+  const decorationsField = StateField.define<DecorationSet>({
     create: (state) => buildTaskDecorations(state, notice),
     update: (value, transaction) => {
       const changed =
@@ -468,6 +506,12 @@ function taskDecorations(notice: Notice): Extension {
     },
     provide: (field) => EditorView.decorations.from(field)
   })
+
+  return [
+    hiddenField,
+    decorationsField,
+    EditorView.atomicRanges.of((view) => view.state.field(hiddenField))
+  ]
 }
 
 /** Ctrl/Cmd+Enter and Ctrl/Cmd+D, plus the clickable decorations. */
@@ -511,6 +555,32 @@ export function taskKeymap(notice: Notice): KeyBinding[] {
           scrollIntoView: true,
           userEvent: 'input.enter-past-properties',
           annotations: isolateHistory.of('full')
+        })
+        return true
+      }
+    },
+    {
+      // Backspace at the start of the line below a hidden `deadline::` removes
+      // an empty line (or jumps to the heading) without revealing or corrupting
+      // the property line.
+      key: 'Backspace',
+      run: (view) => {
+        const selection = view.state.selection.main
+        if (!selection.empty) return false
+
+        const result = backspacePastProperties(view.state.doc.toString(), selection.head)
+        if (result === null) return false
+
+        view.dispatch({
+          ...(result.changes.length > 0
+            ? {
+                changes: result.changes.map(({ from, to, insert }) => ({ from, to, insert })),
+                userEvent: 'delete.backward',
+                annotations: isolateHistory.of('full')
+              }
+            : {}),
+          selection: { anchor: result.selection },
+          scrollIntoView: true
         })
         return true
       }
