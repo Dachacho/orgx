@@ -67,7 +67,7 @@ function applyResult(
   notice?.(null)
 
   if (result === null) {
-    notice?.('Put the caret under a heading first.')
+    notice?.('Put the caret in a Node first.')
     return false
   }
 
@@ -110,7 +110,7 @@ function openCurrent(view: EditorView, notice: Notice): void {
   notice?.(null)
   const heading = currentHeading(view)
   if (heading === null) {
-    notice?.('Put the caret under a heading first.')
+    notice?.('Put the caret in a Node first.')
     return
   }
   openAt(view, heading)
@@ -172,7 +172,7 @@ function applyDeadline(
 class StateBadgeWidget extends WidgetType {
   constructor(
     private readonly headingFrom: number,
-    private readonly state: NodeState | null,
+    private readonly state: NodeState,
     private readonly notice: Notice
   ) {
     super()
@@ -188,16 +188,10 @@ class StateBadgeWidget extends WidgetType {
 
   toDOM(view: EditorView): HTMLElement {
     const badge = document.createElement('span')
-    badge.className = this.state === null ? 'state-badge state-badge-empty' : 'state-badge'
-    badge.dataset.state = this.state ?? 'none'
-    badge.setAttribute('role', 'button')
-    badge.tabIndex = -1
-    badge.setAttribute(
-      'aria-label',
-      this.state === null ? 'Mark as TODO' : `State ${this.state}, activate to cycle`
-    )
-
-    if (this.state !== null) badge.textContent = this.state
+    badge.className = 'state-badge'
+    badge.dataset.state = this.state
+    badge.title = `State ${this.state} — click to cycle`
+    badge.textContent = this.state
 
     badge.addEventListener('mousedown', (event) => event.preventDefault())
     badge.addEventListener('click', (event) => {
@@ -233,9 +227,7 @@ class DeadlineChipWidget extends WidgetType {
     chip.className = 'deadline-chip'
     chip.dataset.overdue = overdue ? 'true' : 'false'
     chip.dataset.parseable = iso === null ? 'false' : 'true'
-    chip.setAttribute('role', 'button')
-    chip.tabIndex = -1
-    chip.setAttribute('aria-label', `Deadline ${label}, activate to edit`)
+    chip.title = `Deadline ${label} — click to edit`
     chip.textContent = label
 
     chip.addEventListener('mousedown', (event) => event.preventDefault())
@@ -288,11 +280,11 @@ class DeadlineInputWidget extends WidgetType {
     const state: DeadlineEditorState = { headingFrom: this.headingFrom, initial: this.initial }
     let settled = false
 
-    const close = (): void => {
+    const close = (refocus: boolean): void => {
       if (settled) return
       settled = true
       view.dispatch({ effects: closeDeadline.of(null) })
-      view.focus()
+      if (refocus) view.focus()
     }
 
     input.addEventListener('mousedown', (event) => event.stopPropagation())
@@ -311,11 +303,15 @@ class DeadlineInputWidget extends WidgetType {
         }
       } else if (event.key === 'Escape') {
         event.preventDefault()
-        close()
+        close(true)
       }
     })
     input.addEventListener('input', () => input.removeAttribute('aria-invalid'))
-    input.addEventListener('blur', close)
+    input.addEventListener('blur', (event) => {
+      const next = event.relatedTarget
+      const staysInEditor = next instanceof Node && view.dom.contains(next)
+      close(staysInEditor)
+    })
 
     input.addEventListener('focus', () => input.select())
 
@@ -367,7 +363,7 @@ class TaskHighlighter {
       const line = view.state.doc.lineAt(heading.from)
       const headingHasCaret = onCaretLine(heading, view)
 
-      if (heading.stateFrom !== null && heading.stateTo !== null) {
+      if (heading.state !== null && heading.stateFrom !== null && heading.stateTo !== null) {
         if (headingHasCaret) {
           // Raw and editable, but dressed with the same metrics as the badge so
           // the heading does not shift when the caret arrives.
@@ -383,13 +379,6 @@ class TaskHighlighter {
             }).range(heading.stateFrom, heading.stateTo)
           )
         }
-      } else if (!headingHasCaret) {
-        decorations.push(
-          Decoration.widget({
-            widget: new StateBadgeWidget(heading.from, null, notice),
-            side: -1
-          }).range(heading.titleFrom)
-        )
       }
 
       const deadline = readNodeDeadline(source, heading)
@@ -454,7 +443,7 @@ export function taskKeymap(notice: Notice): KeyBinding[] {
       run: (view) => {
         const heading = currentHeading(view)
         if (heading === null) {
-          notice?.('Put the caret under a heading first.')
+          notice?.('Put the caret in a Node first.')
           return true
         }
         cycleAt(view, heading.from, notice)

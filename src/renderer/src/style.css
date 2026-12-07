@@ -253,33 +253,21 @@ main {
 }
 
 .state-badge {
-  cursor: pointer;
-}
-
-.state-badge-empty {
   position: relative;
-  width: 1em;
-  height: 1em;
-  margin: 0 0 0 -1em;
-  padding: 0;
-  vertical-align: -0.15em;
-  background: transparent;
   cursor: pointer;
 }
 
-.state-badge-empty::before {
+.state-badge::after,
+.deadline-chip::after {
   content: '';
   position: absolute;
-  inset: 0.3em;
-  border: 1px solid var(--hairline-strong);
-  border-radius: 999px;
-}
-
-.state-badge-empty:hover::before {
-  border-color: var(--ink-muted);
+  inset: -4px -2px;
+  min-width: 24px;
+  min-height: 24px;
 }
 
 .deadline-chip {
+  position: relative;
   display: inline-block;
   padding: 1px 6px;
   border: 1px solid var(--hairline);
@@ -314,7 +302,7 @@ main {
 }
 
 .deadline-input-label {
-  color: var(--ink-dim);
+  color: var(--ink-muted);
   font-size: 11px;
 }
 
@@ -331,7 +319,7 @@ main {
 }
 
 .deadline-input-field::placeholder {
-  color: var(--ink-dim);
+  color: var(--ink-muted);
 }
 
 .deadline-input-field:focus {

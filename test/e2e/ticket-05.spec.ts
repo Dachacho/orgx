@@ -89,7 +89,7 @@ test('a State cycle is one undo step', async () => {
   await app.close()
 })
 
-test('clicking the State badge cycles it, including from none, as one undo step', async () => {
+test('clicking the State badge cycles TODO → DONE → none as one undo step', async () => {
   const box = harness()
   boxes.push(box)
   const source = '## TODO Renew\nbody\n'
@@ -101,12 +101,10 @@ test('clicking the State badge cycles it, including from none, as one undo step'
 
   await window.locator('#editor .state-badge[data-state="DONE"]').click()
   await expect.poll(() => file(box)).toBe('## Renew\nbody\n')
-
-  await window.locator('#editor .state-badge[data-state="none"]').click()
-  await expect.poll(() => file(box)).toBe('## TODO Renew\nbody\n')
+  await expect(window.locator('#editor .state-badge')).toHaveCount(0)
 
   await window.keyboard.press(`${mod}+z`)
-  await expect.poll(() => file(box)).toBe('## Renew\nbody\n')
+  await expect.poll(() => file(box)).toBe('## DONE Renew\nbody\n')
 
   await app.close()
 })

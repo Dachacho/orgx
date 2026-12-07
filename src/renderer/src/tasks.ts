@@ -115,7 +115,10 @@ export function cycleState(source: string, position: number): TaskResult {
   if (heading === null) return null
 
   if (heading.state === null) {
-    return edit([{ from: heading.titleFrom, to: heading.titleFrom, insert: 'TODO ' }])
+    const needsLeadingSpace = heading.titleFrom === heading.hashEnd
+    const needsTrailingSpace = heading.titleFrom < heading.lineEnd
+    const insert = `${needsLeadingSpace ? ' ' : ''}TODO${needsTrailingSpace ? ' ' : ''}`
+    return edit([{ from: heading.titleFrom, to: heading.titleFrom, insert }])
   }
 
   if (heading.stateFrom === null || heading.stateTo === null) return null
@@ -124,9 +127,11 @@ export function cycleState(source: string, position: number): TaskResult {
     return edit([{ from: heading.stateFrom, to: heading.stateTo, insert: 'DONE' }])
   }
 
-  // DONE → none also removes the space that separated the keyword from the
-  // title, so the heading does not keep a stray gap.
-  return edit([{ from: heading.stateFrom, to: heading.titleFrom, insert: '' }])
+  // DONE → none also removes the separator around the keyword so the heading
+  // does not keep a stray gap or trailing space.
+  const removeFrom =
+    heading.titleFrom === heading.lineEnd ? heading.hashEnd : heading.stateFrom
+  return edit([{ from: removeFrom, to: heading.titleFrom, insert: '' }])
 }
 
 function insertion(

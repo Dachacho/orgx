@@ -23,7 +23,8 @@ function after(source: string, needle: string): number {
 }
 
 function cycle(source: string): string {
-  return applied(source, cycleState(source, after(source, source.split('\n')[0]!)))
+  const firstLine = source.split(/\r?\n/)[0]!
+  return applied(source, cycleState(source, firstLine.length))
 }
 
 describe('cycleState', () => {
@@ -64,6 +65,20 @@ describe('cycleState', () => {
   it('does nothing before the first heading', () => {
     const source = 'preamble\n## TODO Task\n'
     expect(cycleState(source, 2)).toBeNull()
+  })
+
+  it('keeps a hashes-only heading valid through the full cycle', () => {
+    const todo = cycle('##\nbody\n')
+    expect(todo).toBe('## TODO\nbody\n')
+    expect(outlineHeadings(todo)).toHaveLength(1)
+
+    const done = cycle(todo)
+    expect(done).toBe('## DONE\nbody\n')
+    expect(outlineHeadings(done)).toHaveLength(1)
+
+    const none = cycle(done)
+    expect(none).toBe('##\nbody\n')
+    expect(outlineHeadings(none)).toHaveLength(1)
   })
 })
 
