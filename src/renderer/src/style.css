@@ -1079,7 +1079,12 @@ main {
 }
 
 .agenda-state-slot {
-  display: block;
+  display: inline-block;
+  padding: 1px 6px;
+  color: var(--ink-dim);
+  font-family: ui-monospace, 'SF Mono', 'JetBrains Mono', monospace;
+  font-size: 11px;
+  line-height: 1.35;
 }
 
 .agenda-deadline {

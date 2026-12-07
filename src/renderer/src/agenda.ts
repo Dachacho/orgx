@@ -212,6 +212,7 @@ export class AgendaView {
 
     const slot = document.createElement('span')
     slot.className = 'agenda-state-slot'
+    slot.textContent = '—'
     slot.setAttribute('aria-hidden', 'true')
     return slot
   }

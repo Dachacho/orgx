@@ -7,7 +7,7 @@
  * here touches the filesystem, so the rules are testable on their own.
  */
 
-import { fencedCodeRanges } from './markdown'
+import { type SourceRange } from './markdown'
 
 /** What the text between `[[` and `]]` asks for. */
 export type LinkTarget =
@@ -132,21 +132,109 @@ export function parseLinkText(text: string): LinkTarget | null {
   return { kind: 'document', title: trimmed }
 }
 
+const FENCE_OPEN_ANY = /^[ \t]*(`{3,}|~{3,})(.*)$/
+const FENCE_CLOSE_ANY = /^[ \t]*(`{3,}|~{3,})[ \t]*$/
+
 /**
- * Every `[[...]]` in the source, in order, excluding fenced code. The offsets
- * are byte offsets into `source`, so an editor can decorate without reparsing.
+ * Every fenced code block (including indented fences) plus every inline
+ * backtick code span (`...`, ``...``, ```...``` on one line). Nothing inside
+ * any of these ranges is parsed as a `[[...]]` Link.
+ */
+function codeRanges(source: string): SourceRange[] {
+  const ranges: SourceRange[] = []
+  let open: { character: string; length: number; from: number } | null = null
+
+  let cursor = 0
+  while (cursor <= source.length) {
+    let end = cursor
+    while (end < source.length && source[end] !== '\n' && source[end] !== '\r') end += 1
+    const lineText = source.slice(cursor, end)
+    const nextCursor =
+      end >= source.length
+        ? source.length + 1
+        : source[end] === '\r' && source[end + 1] === '\n'
+          ? end + 2
+          : end + 1
+
+    if (open !== null) {
+      const close = FENCE_CLOSE_ANY.exec(lineText)
+      if (close && close[1]![0] === open.character && close[1]!.length >= open.length) {
+        ranges.push({ from: open.from, to: end })
+        open = null
+      }
+      cursor = nextCursor
+      continue
+    }
+
+    const fence = FENCE_OPEN_ANY.exec(lineText)
+    if (fence) {
+      const marker = fence[1]!
+      const info = fence[2]!
+      // A backtick fence's info string cannot contain backticks; a single-line
+      // ```foo``` is an inline code span and falls through below.
+      if (!(marker[0] === '`' && info.includes('`'))) {
+        open = { character: marker[0]!, length: marker.length, from: cursor }
+        cursor = nextCursor
+        continue
+      }
+    }
+
+    // Inline backtick code spans on this line (`...`, ``...``, ```...```).
+    let index = 0
+    while (index < lineText.length) {
+      if (lineText[index] !== '`') {
+        index += 1
+        continue
+      }
+      const runStart = index
+      while (index < lineText.length && lineText[index] === '`') index += 1
+      const tickCount = index - runStart
+
+      // Look for a matching run of exact length `tickCount` on the same line.
+      let search = index
+      let closedAt = -1
+      while (search < lineText.length) {
+        if (lineText[search] !== '`') {
+          search += 1
+          continue
+        }
+        const closeStart = search
+        while (search < lineText.length && lineText[search] === '`') search += 1
+        if (search - closeStart === tickCount) {
+          closedAt = search
+          break
+        }
+      }
+
+      if (closedAt !== -1) {
+        ranges.push({ from: cursor + runStart, to: cursor + closedAt })
+        index = closedAt
+      }
+    }
+
+    cursor = nextCursor
+  }
+
+  if (open !== null) ranges.push({ from: open.from, to: source.length })
+
+  return ranges
+}
+
+/**
+ * Every `[[...]]` in the source, in order, excluding fenced code blocks and
+ * inline backtick code spans. Offsets are character offsets into `source`.
  */
 export function extractLinks(source: string): LinkToken[] {
-  const fences = fencedCodeRanges(source)
+  const excluded = codeRanges(source)
   const links: LinkToken[] = []
-  let fenceIndex = 0
+  let rangeIndex = 0
 
   for (const match of source.matchAll(LINK_PATTERN)) {
     const from = match.index ?? 0
-    while (fenceIndex < fences.length && fences[fenceIndex]!.to < from) fenceIndex += 1
+    while (rangeIndex < excluded.length && excluded[rangeIndex]!.to <= from) rangeIndex += 1
 
-    const fence = fences[fenceIndex]
-    if (fence !== undefined && from >= fence.from && from <= fence.to) continue
+    const span = excluded[rangeIndex]
+    if (span !== undefined && from >= span.from && from < span.to) continue
 
     const text = match[1] ?? ''
     links.push({
@@ -160,9 +248,32 @@ export function extractLinks(source: string): LinkToken[] {
   return links
 }
 
-/** Whether an offset sits inside a fenced code block. */
+/**
+ * Whether an offset sits inside a fenced code block, an inline backtick code
+ * span, or an unclosed inline backtick run on the current line.
+ */
 export function isInsideFencedCode(source: string, offset: number): boolean {
-  return fencedCodeRanges(source).some((range) => offset >= range.from && offset <= range.to)
+  if (codeRanges(source).some((range) => offset >= range.from && offset <= range.to)) {
+    return true
+  }
+
+  // Also suppress autocomplete while the user is mid-inline-code (`[[ or ```[[).
+  const lineStart = Math.max(source.lastIndexOf('\n', offset - 1), source.lastIndexOf('\r', offset - 1)) + 1
+  const before = source.slice(lineStart, offset)
+  let openTicks = 0
+  let index = 0
+  while (index < before.length) {
+    if (before[index] !== '`') {
+      index += 1
+      continue
+    }
+    const start = index
+    while (index < before.length && before[index] === '`') index += 1
+    const count = index - start
+    if (openTicks === 0) openTicks = count
+    else if (openTicks === count) openTicks = 0
+  }
+  return openTicks > 0
 }
 
 /** The text to insert between `[[` and `]]` for a target. */

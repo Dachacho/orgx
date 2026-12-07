@@ -235,3 +235,37 @@ test('Backlinks list incoming Links for the Document and its Nodes, jump on clic
 
   await app.close()
 })
+
+test('Links inside fenced code blocks and inline backticks are never styled, followed, or autocompleted', async () => {
+  const box = harness()
+  boxes.push(box)
+  seed(
+    box,
+    [
+      '# Today',
+      '```',
+      '[[Alpha]]',
+      '```',
+      'Inline `[[Alpha]]` and ```[[Alpha]]```',
+      'Real [[Beta]]',
+      ''
+    ].join('\n')
+  )
+  const { app, window } = await open(box)
+
+  // Only the real link outside code blocks/spans is decorated.
+  await expect(window.locator('#editor .cm-link')).toHaveCount(1)
+  await expect(window.locator('#editor .cm-link')).toHaveText('Beta')
+
+  // Typing `[[` inside a fenced code block does not open autocomplete.
+  await window.locator('#editor .cm-content').click()
+  await window.keyboard.press(`${mod}+ArrowDown`)
+  await window.keyboard.type('\n```\n[[')
+  await expect(window.locator('.link-complete')).toBeHidden()
+
+  // Alpha has zero backlinks since every [[Alpha]] sat inside code.
+  await openDocument(window, 'Alpha')
+  await expect(window.locator('#backlinks .backlinks-count')).toHaveText('0')
+
+  await app.close()
+})

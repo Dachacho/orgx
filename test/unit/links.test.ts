@@ -77,6 +77,23 @@ describe('extractLinks', () => {
     expect(extractLinks(source).map((link) => link.text)).toEqual(['Before'])
   })
 
+  it('ignores Links inside indented fences and inline backtick code spans', () => {
+    const source = [
+      '[[Real]]',
+      '`[[Inline]]` and ``[[Double]]`` and ```[[SingleLineFence]]```',
+      '    ```',
+      '    [[IndentedFence]]',
+      '    ```',
+      'After `code` is [[RealTwo]]',
+      ''
+    ].join('\n')
+
+    expect(extractLinks(source).map((link) => link.text)).toEqual(['Real', 'RealTwo'])
+    expect(isInsideFencedCode('`[[', 1)).toBe(true)
+    expect(isInsideFencedCode('```[[', 3)).toBe(true)
+    expect(isInsideFencedCode('`ok` [[', 5)).toBe(false)
+  })
+
   it('does not run across a line break', () => {
     expect(extractLinks('[[Alpha\nBeta]]')).toEqual([])
   })
