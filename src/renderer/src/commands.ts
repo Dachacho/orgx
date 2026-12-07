@@ -7,8 +7,7 @@ import type { RevealContexts, RevealCommand } from './reveal'
 const commandKey = navigator.userAgent.includes('Mac') ? '⌘' : 'Ctrl'
 
 export const OUTLINE_COMMANDS: readonly RevealCommand[] = [
-  { id: 'new-sibling', keys: ['Enter'], label: 'New sibling' },
-  { id: 'soft-break', keys: ['Shift', 'Enter'], label: 'Soft break' },
+  { id: 'new-sibling', keys: ['Alt', 'Enter'], label: 'New sibling' },
   { id: 'demote', keys: ['Tab'], label: 'Demote' },
   { id: 'promote', keys: ['Shift', 'Tab'], label: 'Promote' },
   { id: 'move-up', keys: ['Alt', '↑'], label: 'Move up' },

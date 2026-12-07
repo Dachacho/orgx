@@ -43,10 +43,12 @@ describe('newSibling', () => {
     expect(text).toBe('# One\nbody\n# \n# Two\ntail\n')
   })
 
-  it('leaves a caret in the middle of a body to the ordinary editor', () => {
-    const source = '# One\nbody text\n'
+  it('creates a sibling from inside a body without splitting the body', () => {
+    const source = '# One\nbody text\n# Two\ntail\n'
 
-    expect(newSibling(source, after(source, 'body'))).toBeNull()
+    const { text } = applied(source, newSibling(source, after(source, 'body')))
+
+    expect(text).toBe('# One\nbody text\n# \n# Two\ntail\n')
   })
 
   it('adds a line of its own at the end of a buffer with no trailing newline', () => {

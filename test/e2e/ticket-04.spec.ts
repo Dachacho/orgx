@@ -35,7 +35,7 @@ function file(box: Harness): string {
   return readFileSync(todayFile(box.workspace), 'utf8')
 }
 
-test('Enter on a heading makes a same-level sibling beneath the whole Node', async () => {
+test('Alt+Enter on a heading makes a same-level sibling beneath the whole Node', async () => {
   const box = harness()
   boxes.push(box)
   const source = '# Project\nintro line\n## Child\ndeep line\n# Second\nlast line\n'
@@ -44,7 +44,7 @@ test('Enter on a heading makes a same-level sibling beneath the whole Node', asy
 
   await line(window, '# Project').click()
   await window.keyboard.press('End')
-  await window.keyboard.press('Enter')
+  await window.keyboard.press('Alt+Enter')
   await window.keyboard.type('Third')
 
   const expected = '# Project\nintro line\n## Child\ndeep line\n# Third\n# Second\nlast line\n'
@@ -54,7 +54,7 @@ test('Enter on a heading makes a same-level sibling beneath the whole Node', asy
   await app.close()
 })
 
-test('Enter at the end of a body makes a sibling Node, not a soft break', async () => {
+test('Enter at the end of a body adds a line, not a sibling Node', async () => {
   const box = harness()
   boxes.push(box)
   const source = '# One\nbody\n# Two\ntail\n'
@@ -64,6 +64,23 @@ test('Enter at the end of a body makes a sibling Node, not a soft break', async 
   await line(window, 'body').click()
   await window.keyboard.press('End')
   await window.keyboard.press('Enter')
+  await window.keyboard.type('second line')
+
+  await expect.poll(() => file(box)).toBe('# One\nbody\nsecond line\n# Two\ntail\n')
+
+  await app.close()
+})
+
+test('Alt+Enter at the end of a body makes a sibling Node', async () => {
+  const box = harness()
+  boxes.push(box)
+  const source = '# One\nbody\n# Two\ntail\n'
+
+  const { app, window } = await start(box, source)
+
+  await line(window, 'body').click()
+  await window.keyboard.press('End')
+  await window.keyboard.press('Alt+Enter')
   await window.keyboard.type('Middle')
 
   await expect.poll(() => file(box)).toBe('# One\nbody\n# Middle\n# Two\ntail\n')

@@ -109,8 +109,8 @@ Plain keys, no modes. Every action has a key; the mouse is a parallel path, neve
 
 | Key | Action |
 |---|---|
-| `Enter` | new sibling Node beneath the current one |
-| `Shift+Enter` | soft break inside the current body |
+| `Enter` | new line inside the current Node's body |
+| `Alt+Enter` | new sibling Node beneath the current one |
 | `Tab` / `Shift+Tab` | demote / promote the current Node |
 | `Alt+Up` / `Alt+Down` | move the Node among its siblings |
 | `Alt+Left` / `Alt+Right` | fold / unfold the current subtree; the fold marker is also clickable |

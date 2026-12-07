@@ -191,9 +191,8 @@ export function applyEdits(source: string, edits: readonly StructuralEdit[]): st
 }
 
 /**
- * Enter in the outline: a same-level sibling beneath the whole Node. A caret
- * inside a body that is not at its end is ordinary editor behaviour, so this
- * returns null and the default newline runs.
+ * Alt+Enter: a same-level sibling beneath the whole Node. The body is left
+ * intact, so this is a structural move even when the caret is mid-sentence.
  */
 export function newSibling(source: string, position: number): StructuralResult {
   const outline = readOutline(source)
@@ -201,11 +200,6 @@ export function newSibling(source: string, position: number): StructuralResult {
   if (index === -1) return null
 
   const heading = outline.headings[index]!
-  if (position > heading.lineEnd) {
-    const remainder = source.slice(position, outline.starts[index + 1]!)
-    if (remainder.trim() !== '') return null
-  }
-
   const insertAt = outline.starts[outline.subtreeEnd[index]!]!
   const indent = source.slice(heading.from, heading.hashEnd - heading.level)
   const headingText = `${indent}${'#'.repeat(heading.level)} `

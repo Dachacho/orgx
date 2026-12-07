@@ -115,7 +115,7 @@ function structureKeymap(
   }
 
   return [
-    { key: 'Enter', run: run(newSibling) },
+    { key: 'Alt-Enter', run: run(newSibling), preventDefault: true },
     { key: 'Tab', run: run(demoteNode), preventDefault: true },
     { key: 'Shift-Tab', run: run(promoteNode), preventDefault: true },
     { key: 'Alt-ArrowUp', run: reorder('up'), preventDefault: true },

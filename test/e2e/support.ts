@@ -86,9 +86,7 @@ export async function typeInEditor(window: Page, text: string): Promise<void> {
 
   const lines = text.split('\n')
   for (let index = 0; index < lines.length; index += 1) {
-    // Shift+Enter is a soft break, so a heading and its body stay one Node.
-    // Plain Enter deliberately makes a sibling heading.
-    if (index > 0) await window.keyboard.press('Shift+Enter')
+    if (index > 0) await window.keyboard.press('Enter')
     if (lines[index] !== '') await window.keyboard.type(lines[index]!)
   }
 }

@@ -13,8 +13,8 @@ Hierarchy is the thing being edited. If structural edits feel unreliable, the ap
 
 ## Acceptance
 
-- `Enter` on a heading creates a sibling heading of the same level directly beneath; a caret inside a body splits the body at the caret, per ordinary editor behaviour.
-- `Enter` at the end of a body creates a new sibling Node, not a soft line break.
+- `Alt+Enter` on a heading creates a sibling heading of the same level directly beneath; a caret inside a body with `Enter` splits the body at the caret, per ordinary editor behaviour.
+- `Enter` at the end of a body continues the body; `Alt+Enter` creates a new sibling Node.
 - `Tab` demotes the Node under its previous sibling; `Shift+Tab` promotes it. Both operate on the whole subtree.
 - `Alt+Up` / `Alt+Down` reorder among siblings without changing level.
 - Demoting the first child of a parent is a no-op with a one-line explanation in the reveal line, never a silent failure.
@@ -31,13 +31,13 @@ lists the actions this ticket adds, and a no-op puts its one-line reason there.
 
 Evidence, criterion by criterion:
 
-- `Enter` on a heading, a body split at the caret, and `Enter` at the end of a
-  body — `test/unit/structure.test.ts` covers the pure edit and caret for a
-  heading with a subtree, the end of a body and the middle of a body; the three
+- `Alt+Enter` on a heading, `Enter` inside a body, and `Enter` at the end of
+  a body — `test/unit/structure.test.ts` covers the pure edit and caret for a
+  heading with a subtree, the end of a body and the middle of a body; the
   matching E2E tests assert the file. A new heading is inserted after the whole
-  subtree, so a heading's body and children stay its own. `Shift+Enter` remains
-  the soft break; the E2E typing helper now uses it so a heading and its body
-  are one Node.
+  subtree, so a heading's body and children stay its own. `Enter` is a plain
+  newline everywhere, so prose and multi-line bodies type naturally and the E2E
+  typing helper uses it.
 - `Tab` / `Shift+Tab` — the unit tests demote every heading in a subtree and
   promote a middle child to after the parent's whole subtree, so the siblings it
   sat among stay with the parent. Promotion shifts by the actual gap to the
@@ -73,7 +73,7 @@ Evidence, criterion by criterion:
   Nodes, uses the operation's Node order to find the same Node afterwards, and
   re-applies the fold. Level-only edits map through CodeMirror as before.
 
-The reveal line keeps `Fold` and `Unfold` and gains `New sibling`, `Soft break`,
-`Demote`, `Promote`, `Move up`, `Move down`, `Undo` and `Redo`; ticket 03's E2E
-test no longer asserts that `Undo` is absent.
+The reveal line keeps `Fold` and `Unfold` and gains `New sibling`, `Demote`,
+`Promote`, `Move up`, `Move down`, `Undo` and `Redo`; ticket 03's E2E test no
+longer asserts that `Undo` is absent.
 
