@@ -9,7 +9,17 @@
 import { existsSync, renameSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import type { CreateDocumentResult, RenameDocumentResult } from '../shared/api'
-import { isDailyFilename, sanitizeTitle, titleFromFilename, uniqueDocumentTitle } from '../shared/filename'
+import {
+  composeDocumentText,
+  isDailyFilename,
+  needsTitleProperty,
+  normalizeDisplayTitle,
+  resolveDocumentTitle,
+  sanitizeTitle,
+  splitDocumentTitle,
+  titleFromFilename,
+  uniqueDocumentTitle
+} from '../shared/filename'
 import {
   assertInsideWorkspace,
   readDocumentSnapshot,
@@ -17,15 +27,20 @@ import {
   writeDocumentAtomically
 } from './atomic-save'
 
-/** `<title>.md` at the Workspace root. */
-function pathFor(workspace: string, title: string): string {
-  return assertInsideWorkspace(workspace, join(workspace, `${title}.md`))
+/** `<stem>.md` at the Workspace root. */
+function pathFor(workspace: string, stem: string): string {
+  return assertInsideWorkspace(workspace, join(workspace, `${stem}.md`))
 }
 
 /**
  * A blank title becomes `Untitled`, `Untitled 2`, … An exact existing title
  * opens that Document when there is nothing to write; a buffer with words gets
  * a numbered sibling instead of clobbering what is already there.
+ *
+ * When the requested Title contains filename-unsafe characters (like `?`, `:`,
+ * `/`), the file gets a clean cross-platform filename and a single `title::`
+ * line on line 1 preserves the exact display Title. Normal titles write no
+ * `title::` line at all.
  */
 export function createDocument(
   workspace: string,
@@ -33,39 +48,45 @@ export function createDocument(
   text: string
 ): CreateDocumentResult {
   const exists = (filename: string): boolean => existsSync(join(workspace, filename))
-  const requested = sanitizeTitle(rawTitle)
+  const display = normalizeDisplayTitle(rawTitle)
+  const requestedStem = sanitizeTitle(rawTitle)
 
-  if (requested === '') {
-    const title = uniqueDocumentTitle('', exists)
-    const documentPath = pathFor(workspace, title)
-    writeDocumentAtomically(documentPath, text)
+  if (requestedStem === '') {
+    const fileStem = uniqueDocumentTitle('', exists)
+    const documentPath = pathFor(workspace, fileStem)
+    const titleProp = display !== '' ? display : null
+    writeDocumentAtomically(documentPath, composeDocumentText(titleProp, text))
     return {
       kind: 'created',
       documentPath,
-      title,
+      title: titleProp ?? fileStem,
       stamp: stampOfSnapshot(readDocumentSnapshot(documentPath))
     }
   }
 
-  const exactPath = pathFor(workspace, requested)
+  const exactPath = pathFor(workspace, requestedStem)
   if (existsSync(exactPath) && text === '') {
+    const existing = readDocumentSnapshot(exactPath)
     return {
       kind: 'existing',
       documentPath: exactPath,
-      title: requested,
-      stamp: stampOfSnapshot(readDocumentSnapshot(exactPath))
+      title: resolveDocumentTitle(exactPath, existing.text),
+      stamp: stampOfSnapshot(existing)
     }
   }
 
-  const title =
-    existsSync(exactPath) && text !== '' ? uniqueDocumentTitle(requested, exists) : requested
-  const documentPath = pathFor(workspace, title)
-  writeDocumentAtomically(documentPath, text)
+  const fileStem =
+    existsSync(exactPath) && text !== ''
+      ? uniqueDocumentTitle(requestedStem, exists)
+      : requestedStem
+  const titleProp = needsTitleProperty(display, requestedStem) ? display : null
+  const documentPath = pathFor(workspace, fileStem)
+  writeDocumentAtomically(documentPath, composeDocumentText(titleProp, text))
 
   return {
     kind: 'created',
     documentPath,
-    title,
+    title: titleProp ?? fileStem,
     stamp: stampOfSnapshot(readDocumentSnapshot(documentPath))
   }
 }
@@ -73,6 +94,10 @@ export function createDocument(
 /**
  * Rename once, on commit. A Daily Document's Title is its date; a collision is
  * refused rather than suffixed, because the person asked for that exact name.
+ *
+ * Ordinary renames touch only the filename via a single `rename`. When the new
+ * Title needs (or no longer needs) a `title::` line, the file is updated
+ * atomically alongside the rename.
  */
 export function renameDocument(
   workspace: string,
@@ -84,33 +109,36 @@ export function renameDocument(
   if (isDailyFilename(basename(current))) return { kind: 'refused', reason: 'daily' }
   if (!existsSync(current)) return { kind: 'refused', reason: 'missing' }
 
-  const title = sanitizeTitle(rawTitle)
-  if (title === '') return { kind: 'refused', reason: 'invalid' }
+  const display = normalizeDisplayTitle(rawTitle)
+  const stem = sanitizeTitle(rawTitle)
+  if (stem === '') return { kind: 'refused', reason: 'invalid' }
 
-  const target = pathFor(workspace, title)
-  if (target === current) {
-    return {
-      kind: 'renamed',
-      documentPath: current,
-      title,
-      stamp: stampOfSnapshot(readDocumentSnapshot(current))
-    }
-  }
-
-  if (existsSync(target) && target.toLowerCase() !== current.toLowerCase()) {
+  const target = pathFor(workspace, stem)
+  if (target !== current && existsSync(target) && target.toLowerCase() !== current.toLowerCase()) {
     return { kind: 'refused', reason: 'collision' }
   }
 
-  try {
-    renameSync(current, target)
-  } catch {
-    return { kind: 'refused', reason: 'missing' }
+  const existing = readDocumentSnapshot(current)
+  const { body } = splitDocumentTitle(existing.text)
+  const titleProp = needsTitleProperty(display, stem) ? display : null
+  const nextRaw = composeDocumentText(titleProp, body)
+
+  if (target !== current) {
+    try {
+      renameSync(current, target)
+    } catch {
+      return { kind: 'refused', reason: 'missing' }
+    }
+  }
+
+  if (nextRaw !== existing.text) {
+    writeDocumentAtomically(target, nextRaw)
   }
 
   return {
     kind: 'renamed',
     documentPath: target,
-    title: titleFromFilename(basename(target)),
+    title: titleProp ?? titleFromFilename(basename(target)),
     stamp: stampOfSnapshot(readDocumentSnapshot(target))
   }
 }

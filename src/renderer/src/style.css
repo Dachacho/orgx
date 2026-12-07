@@ -127,8 +127,7 @@ button {
   font-family: inherit;
 }
 
-button:focus-visible,
-[role='textbox']:focus-visible {
+button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -172,9 +171,15 @@ button:focus-visible,
   cursor: pointer;
 }
 
-.topbar-button:hover {
+.topbar-button:hover:not(:disabled) {
   color: var(--ink);
   background: var(--hover);
+}
+
+.topbar-button:disabled {
+  color: var(--ink-dim);
+  opacity: 0.45;
+  cursor: default;
 }
 
 .topbar-button svg {
@@ -443,6 +448,11 @@ main {
   padding: 0;
   caret-color: var(--accent);
   text-wrap: pretty;
+}
+
+#editor .cm-content:focus,
+#editor .cm-content:focus-visible {
+  outline: none;
 }
 
 #editor .cm-line {

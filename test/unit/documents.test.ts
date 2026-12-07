@@ -57,10 +57,20 @@ describe('createDocument', () => {
     expect(readFileSync(join(root, 'Plan 2.md'), 'utf8')).toBe('new')
   })
 
-  it('sanitizes the filename', () => {
+  it('sanitizes the filename and preserves unsafe display Titles via title::', () => {
     const root = workspace()
-    createDocument(root, 'a/b:c', '')
-    expect(readdirSync(root)).toEqual(['a-b-c.md'])
+    const created = createDocument(root, 'What is this?', '# Notes\n')
+    expect(readdirSync(root)).toEqual(['What is this.md'])
+    expect(created.title).toBe('What is this?')
+    expect(readFileSync(created.documentPath, 'utf8')).toBe('title:: What is this?\n\n# Notes\n')
+  })
+
+  it('writes no title:: line for an ordinary filename-safe Title', () => {
+    const root = workspace()
+    const created = createDocument(root, 'Ordinary Note', '# Notes\n')
+    expect(readdirSync(root)).toEqual(['Ordinary Note.md'])
+    expect(created.title).toBe('Ordinary Note')
+    expect(readFileSync(created.documentPath, 'utf8')).toBe('# Notes\n')
   })
 })
 
@@ -103,6 +113,24 @@ describe('renameDocument', () => {
       kind: 'refused',
       reason: 'invalid'
     })
+  })
+
+  it('adds and removes title:: when renaming to or from unsafe characters', () => {
+    const root = workspace()
+    writeFileSync(join(root, 'Plan.md'), 'body\n', 'utf8')
+
+    const questioned = renameDocument(root, join(root, 'Plan.md'), 'Plan?')
+    expect(questioned.kind).toBe('renamed')
+    if (questioned.kind !== 'renamed') throw new Error('rename was refused')
+    expect(questioned.title).toBe('Plan?')
+    expect(questioned.documentPath).toBe(join(root, 'Plan.md'))
+    expect(readFileSync(join(root, 'Plan.md'), 'utf8')).toBe('title:: Plan?\n\nbody\n')
+
+    const plain = renameDocument(root, join(root, 'Plan.md'), 'Plan')
+    expect(plain.kind).toBe('renamed')
+    if (plain.kind !== 'renamed') throw new Error('rename was refused')
+    expect(plain.title).toBe('Plan')
+    expect(readFileSync(join(root, 'Plan.md'), 'utf8')).toBe('body\n')
   })
 
   it('refuses a path outside the Workspace', () => {

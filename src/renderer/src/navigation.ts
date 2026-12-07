@@ -18,9 +18,12 @@ import type {
   UiPrefs
 } from '../../shared/api'
 import {
+  composeDocumentText,
   fileName,
   formatCalendarDay,
   isDailyFilename,
+  needsTitleProperty,
+  splitDocumentTitle,
   titleFromFilename
 } from '../../shared/filename'
 import { createBackStack, type BackEntry } from './back-stack'
@@ -75,6 +78,8 @@ export interface Navigator {
 interface CurrentDocument {
   documentPath: string | null
   title: string
+  /** Explicit `title::` line stored in the file when Title differs from filename. */
+  titleProperty: string | null
   isDaily: boolean
   draft: boolean
 }
@@ -120,6 +125,7 @@ export function createNavigator(options: NavigatorOptions): Navigator {
   let current: CurrentDocument = {
     documentPath: null,
     title: '',
+    titleProperty: null,
     isDaily: false,
     draft: false
   }
@@ -176,11 +182,16 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     }
   }
 
-  function currentDocumentFromPath(documentPath: string): CurrentDocument {
+  function currentDocumentFrom(
+    documentPath: string,
+    titleProperty: string | null
+  ): CurrentDocument {
     const name = fileName(documentPath)
+    const stem = titleFromFilename(name)
     return {
       documentPath,
-      title: titleFromFilename(name),
+      title: titleProperty ?? stem,
+      titleProperty,
       isDaily: isDailyFilename(name),
       draft: false
     }
@@ -191,16 +202,21 @@ export function createNavigator(options: NavigatorOptions): Navigator {
       api,
       documentPath,
       initialStamp: stamp,
-      getText: editor.text,
+      getText: () => composeDocumentText(current.titleProperty, editor.text()),
       onState: (state) => reveal.setSaveState(state),
       onConflict: (conflict) => {
         if (conflict === null) banner.hide()
         else banner.show(conflict.disk.exists ? 'File changed on disk' : 'File removed on disk')
       },
-      onReload: (text) => {
+      onReload: (rawText) => {
+        const split = splitDocumentTitle(rawText)
+        if (current.documentPath !== null) {
+          current = currentDocumentFrom(current.documentPath, split.title)
+        }
         applyingReload = true
-        editor.replaceDoc(text)
+        editor.replaceDoc(split.body)
         applyingReload = false
+        syncChrome()
       },
       onSavedCopy: (savedPath) => {
         void adoptSavedCopy(savedPath)
@@ -248,13 +264,14 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     history: unknown,
     position?: EditorPosition
   ): void {
-    editor.load(snapshot.text, history ?? null, position)
-    current = currentDocumentFromPath(snapshot.documentPath)
+    const split = splitDocumentTitle(snapshot.text)
+    editor.load(split.body, history ?? null, position)
+    current = currentDocumentFrom(snapshot.documentPath, split.title)
     createController(snapshot.documentPath, stampOf(snapshot))
   }
 
   async function adoptSavedCopy(savedPath: string): Promise<void> {
-    current = currentDocumentFromPath(savedPath)
+    current = currentDocumentFrom(savedPath, current.titleProperty)
     undo = createUndoPersistence(api, savedPath, editor.snapshot)
     recordRecent(savedPath)
     await refreshDocuments()
@@ -402,7 +419,13 @@ export function createNavigator(options: NavigatorOptions): Navigator {
       undo = null
 
       editor.load('', null)
-      current = { documentPath: null, title: '', isDaily: false, draft: true }
+      current = {
+        documentPath: null,
+        title: '',
+        titleProperty: null,
+        isDaily: false,
+        draft: true
+      }
 
       title.beginDraft()
       sidebar.render(documents, null, prefs.recentDocuments)
@@ -452,7 +475,9 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     const historySnapshot = editor.snapshot()
     save?.cancel()
 
-    current = currentDocumentFromPath(result.documentPath)
+    const stem = titleFromFilename(fileName(result.documentPath))
+    const titleProp = needsTitleProperty(result.title, stem) ? result.title : null
+    current = currentDocumentFrom(result.documentPath, titleProp)
     createController(result.documentPath, result.stamp)
     api.saveUndo(result.documentPath, historySnapshot)
 
@@ -508,7 +533,8 @@ export function createNavigator(options: NavigatorOptions): Navigator {
   async function initial(bootstrap: BootstrapState): Promise<void> {
     const name = fileName(bootstrap.documentPath)
     workspaceDir = bootstrap.documentPath.slice(0, bootstrap.documentPath.length - name.length)
-    current = currentDocumentFromPath(bootstrap.documentPath)
+    const split = splitDocumentTitle(bootstrap.text)
+    current = currentDocumentFrom(bootstrap.documentPath, split.title)
     createController(bootstrap.documentPath, bootstrap.stamp)
     recordRecent(bootstrap.documentPath)
     syncChrome()

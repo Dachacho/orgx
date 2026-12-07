@@ -4,7 +4,7 @@
  */
 
 import type { SearchRecord } from '../../shared/api'
-import { sanitizeTitle } from '../../shared/filename'
+import { normalizeDisplayTitle, sanitizeTitle } from '../../shared/filename'
 import type { OverlayConfig, OverlayRow } from './overlay'
 
 export interface SearchActions {
@@ -13,10 +13,12 @@ export interface SearchActions {
   createDocument: (title: string) => void
 }
 
-function createRow(title: string): OverlayRow {
+function createRow(display: string): OverlayRow {
+  const stem = sanitizeTitle(display)
   return {
-    id: `create:${title}`,
-    label: `Create “${title}.md”`,
+    id: `create:${display}`,
+    label: stem === display ? `Create “${display}.md”` : `Create “${display}”`,
+    ...(stem !== display ? { path: `Saved as ${stem || 'Untitled'}.md` } : {}),
     meta: 'New',
     run: () => undefined
   }
@@ -34,10 +36,10 @@ export function createSearchConfig(actions: SearchActions): OverlayConfig {
       const results = await actions.search(needle)
 
       if (results.length === 0) {
-        const sanitized = sanitizeTitle(needle)
-        if (sanitized === '') return []
-        const create = createRow(sanitized)
-        create.run = () => actions.createDocument(sanitized)
+        const display = normalizeDisplayTitle(needle)
+        if (display === '') return []
+        const create = createRow(display)
+        create.run = () => actions.createDocument(display)
         return [create]
       }
 

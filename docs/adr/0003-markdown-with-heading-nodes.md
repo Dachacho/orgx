@@ -2,7 +2,7 @@
 
 A Workspace is a folder of `.md` files. A Node is a Markdown heading plus the body beneath it. Per-node metadata lives in `key:: value` lines directly under the heading — `id::`, `deadline::`, `repeat::`, `closed::` — while Task state stays inline on the heading line, because it is the one signal worth seeing at a glance. Bodies remain standard Markdown, so a file can be read, rendered and grepped by anything; only the property lines are orgx's own convention.
 
-A Document's title is its filename. Nothing inside the file repeats it, and there is no title field to keep in sync: the name on disk is the name in the UI. A new document is created by typing a title, which becomes the filename when it is committed; later title edits rename the file once, on commit, never per keystroke. The Daily Document is the exception — its title is its date and is not editable.
+A Document's title is its filename. For ordinary titles, nothing inside the file repeats it and there is no title field to keep in sync: the name on disk is the name in the UI. When a title contains characters that are unsafe across filesystems (`?`, `:`, `/`, etc.), the file is given a clean sanitized filename on disk and a single line-1 `title:: <Title>` property preserves the exact display title inside the plain file (so copying the Workspace preserves it verbatim). A new document is created by typing a title, which becomes the filename when it is committed; later title edits rename the file once, on commit, never per keystroke. The Daily Document is the exception — its title is its date and is not editable.
 
 ```
 ## TODO Renew the domain

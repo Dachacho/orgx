@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import {
+  composeDocumentText,
   fileName,
   formatCalendarDay,
   isDailyFilename,
+  needsTitleProperty,
+  normalizeDisplayTitle,
   previewTitle,
+  resolveDocumentTitle,
   sanitizeTitle,
+  splitDocumentTitle,
   titleFromFilename,
   uniqueDocumentTitle
 } from '../../src/shared/filename'
@@ -32,10 +37,12 @@ describe('sanitizeTitle', () => {
     expect(sanitizeTitle('a---b')).toBe('a-b')
   })
 
-  it('trims leading dots and spaces and trailing whitespace', () => {
+  it('trims leading dots and spaces and trailing whitespace or dashes', () => {
     expect(sanitizeTitle('  .hidden')).toBe('hidden')
     expect(sanitizeTitle('...note')).toBe('note')
     expect(sanitizeTitle('note   ')).toBe('note')
+    expect(sanitizeTitle('What is this?')).toBe('What is this')
+    expect(sanitizeTitle('Why???')).toBe('Why')
   })
 
   it('keeps ordinary titles untouched', () => {
@@ -100,5 +107,34 @@ describe('formatCalendarDay', () => {
   it('uses local calendar parts, not UTC', () => {
     expect(formatCalendarDay(new Date(2026, 11, 7, 23, 59))).toBe('2026-12-07')
     expect(formatCalendarDay(new Date(2026, 0, 1, 0, 0))).toBe('2026-01-01')
+  })
+})
+
+describe('display Title and title:: property', () => {
+  it('keeps punctuation like ? and : in display Titles', () => {
+    expect(normalizeDisplayTitle('  What is this?  ')).toBe('What is this?')
+    expect(normalizeDisplayTitle('2026: Q4 / Plan?')).toBe('2026: Q4 / Plan?')
+    expect(needsTitleProperty('What is this?', 'What is this')).toBe(true)
+    expect(needsTitleProperty('Roadmap', 'Roadmap')).toBe(false)
+  })
+
+  it('leaves files without title:: byte-identical', () => {
+    const raw = '# Heading\nbody\n'
+    expect(splitDocumentTitle(raw)).toEqual({ title: null, body: raw })
+    expect(composeDocumentText(null, raw)).toBe(raw)
+  })
+
+  it('round-trips a line-1 title:: property cleanly', () => {
+    const body = '# Heading\nbody\n'
+    const composed = composeDocumentText('What is this?', body)
+    expect(composed).toBe('title:: What is this?\n\n# Heading\nbody\n')
+    expect(splitDocumentTitle(composed)).toEqual({ title: 'What is this?', body })
+    expect(resolveDocumentTitle('/ws/What is this.md', composed)).toBe('What is this?')
+  })
+
+  it('handles an empty body with title::', () => {
+    const composed = composeDocumentText('Why?', '')
+    expect(composed).toBe('title:: Why?\n')
+    expect(splitDocumentTitle(composed)).toEqual({ title: 'Why?', body: '' })
   })
 })

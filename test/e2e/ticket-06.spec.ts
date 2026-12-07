@@ -256,30 +256,44 @@ test('the sidebar toggles, lists Today and Documents, and remembers being open',
   await second.app.close()
 })
 
-test('⌘⇧N creates an Untitled Document, sanitizes live and never writes the Title', async () => {
+test('⌘⇧N creates Documents cleanly, keeps ? in display Titles via title::, and leaves plain files untouched', async () => {
   const box = harness()
   boxes.push(box)
   const { app, window } = await start(box)
 
+  // Ordinary Title: never writes any title text into the .md file.
   await window.keyboard.press(`${mod}+Shift+n`)
   const title = window.locator('#doc-title')
   await expect(title).toBeFocused()
   await expect(title).toHaveText('')
   expect(await editorText(window)).toBe('')
 
-  // Unsafe characters preview as dashes before anything touches the disk.
-  await window.keyboard.type('a/b:c')
-  await expect(title).toHaveText('a-b-c')
+  await window.keyboard.type('Plain Note')
   await window.keyboard.press('Enter')
-  await expect(title).toHaveText('a-b-c')
-  await expect.poll(() => existsSync(join(box.workspace, 'a-b-c.md'))).toBe(true)
+  await expect(title).toHaveText('Plain Note')
+  await expect.poll(() => existsSync(join(box.workspace, 'Plain Note.md'))).toBe(true)
   await expect
     .poll(() => window.evaluate(() => document.activeElement?.closest('#editor') !== null))
     .toBe(true)
 
+  await window.keyboard.type('plain body')
+  await expect.poll(() => file(box, 'Plain Note.md')).toBe('plain body')
+  expect(file(box, 'Plain Note.md')).not.toContain('Plain Note')
+
+  // Unsafe chars like ?: display Title stays verbatim, filename preview shows sanitized name.
+  await window.keyboard.press(`${mod}+Shift+n`)
+  await window.keyboard.type('What is this?')
+  await expect(title).toHaveText('What is this?')
+  await expect(window.locator('#doc-subtitle')).toHaveText('Saved as What is this.md')
+  await window.keyboard.press('Enter')
+  await expect(title).toHaveText('What is this?')
+  await expect.poll(() => existsSync(join(box.workspace, 'What is this.md'))).toBe(true)
+
   await window.keyboard.type('the body')
-  await expect.poll(() => file(box, 'a-b-c.md')).toBe('the body')
-  expect(file(box, 'a-b-c.md')).not.toContain('a-b-c')
+  await expect
+    .poll(() => file(box, 'What is this.md'))
+    .toBe('title:: What is this?\n\nthe body')
+  expect(await editorText(window)).toBe('the body')
 
   // Empty Title: Untitled, then Untitled 2, without clobbering.
   await window.keyboard.press(`${mod}+Shift+n`)
@@ -393,6 +407,13 @@ test('Esc, ⌘[ and the Back button restore the Document, caret and scroll', asy
 
   await openDocument(window, 'Beta')
   await expect(window.locator('#back')).toBeVisible()
+  await expect(window.locator('#back')).toBeEnabled()
+
+  // The editor's caret is its focus mark; CodeMirror must never get a box outline.
+  const editorOutline = await window.locator('#editor .cm-content').evaluate((el) => {
+    return getComputedStyle(el).outlineStyle
+  })
+  expect(editorOutline).toBe('none')
 
   await window.keyboard.press('Escape')
   await expect(window.locator('#doc-title')).toHaveText('Long')
@@ -409,12 +430,14 @@ test('Esc, ⌘[ and the Back button restore the Document, caret and scroll', asy
   await window.locator('#back').click()
   await expect(window.locator('#doc-title')).toHaveText('Long')
 
-  // Back past Long reaches the Daily Document it started from.
+  // Back past Long reaches the Daily Document it started from; button stays put, disabled.
   await openDocument(window, 'Beta')
   await window.keyboard.press('Escape')
   await expect(window.locator('#doc-title')).toHaveText('Long')
   await window.keyboard.press('Escape')
   await expect(window.locator('#doc-title')).toHaveText(dailyTitle(box))
+  await expect(window.locator('#back')).toBeVisible()
+  await expect(window.locator('#back')).toBeDisabled()
 
   await app.close()
 })

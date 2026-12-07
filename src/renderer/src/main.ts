@@ -1,4 +1,5 @@
 import type { BootstrapState, OrgxApi, UiPrefs } from '../../shared/api'
+import { splitDocumentTitle } from '../../shared/filename'
 import { SaveBanner } from './banner'
 import { REVEAL_CONTEXTS } from './commands'
 import { createOutlineEditor } from './editor'
@@ -93,7 +94,7 @@ async function start(): Promise<void> {
 
   const editor = createOutlineEditor({
     parent: editorElement,
-    doc: state.text,
+    doc: splitDocumentTitle(state.text).body,
     history: restoredUndo,
     onDocChange: () => navigator?.noteEdit(),
     onNotice: (message) => {
@@ -111,7 +112,7 @@ async function start(): Promise<void> {
     sidebar,
     initialPrefs: prefs,
     onBackAvailability: (canGoBack) => {
-      backButton.hidden = !canGoBack
+      backButton.disabled = !canGoBack
     }
   })
 

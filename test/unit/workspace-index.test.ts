@@ -238,4 +238,21 @@ describe('Workspace Index', () => {
       offset: 10
     })
   })
+
+  it('uses line-1 title:: as the Document Title and keeps body line offsets exact', () => {
+    const { workspace, cache } = box()
+    writeFileSync(
+      join(workspace, 'What is this.md'),
+      'title:: What is this?\n\n# Answer\nBecause it works.\n',
+      'utf8'
+    )
+
+    const index = createWorkspaceIndex({ workspace, cacheFile: cache })
+    const doc = index.documents()[0]
+    expect(doc?.title).toBe('What is this?')
+    expect(doc?.nodes[0]).toMatchObject({ title: 'Answer', line: 0, offset: 0 })
+
+    const titleHit = index.search('What is this?')
+    expect(titleHit[0]).toMatchObject({ title: 'What is this?', snippet: 'What is this?' })
+  })
 })

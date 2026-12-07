@@ -4,7 +4,7 @@
  */
 
 import type { DocumentSummary, SwitcherRecord } from '../../shared/api'
-import { sanitizeTitle } from '../../shared/filename'
+import { normalizeDisplayTitle, sanitizeTitle } from '../../shared/filename'
 import { rankFuzzy } from '../../shared/fuzzy'
 import type { OverlayConfig, OverlayRow } from './overlay'
 
@@ -66,25 +66,24 @@ export function createSwitcherConfig(actions: SwitcherActions): OverlayConfig {
       }
 
       const items = await actions.loadItems()
-      const sanitized = sanitizeTitle(needle)
+      const display = normalizeDisplayTitle(needle)
+      const stem = sanitizeTitle(display)
 
       const exact =
-        sanitized !== '' &&
+        display !== '' &&
         items.some(
-          (item) =>
-            item.kind === 'document' &&
-            (item.title.toLowerCase() === needle.toLowerCase() ||
-              item.title.toLowerCase() === sanitized.toLowerCase())
+          (item) => item.kind === 'document' && item.title.toLowerCase() === display.toLowerCase()
         )
 
       const createOffer: OverlayRow | null =
-        sanitized === ''
+        display === ''
           ? null
           : {
-              id: `create:${sanitized}`,
-              label: `Create “${sanitized}.md”`,
+              id: `create:${display}`,
+              label: stem === display ? `Create “${display}.md”` : `Create “${display}”`,
+              ...(stem !== display ? { path: `Saved as ${stem || 'Untitled'}.md` } : {}),
               meta: 'New',
-              run: () => actions.createDocument(sanitized)
+              run: () => actions.createDocument(display)
             }
 
       const ranked = rankFuzzy(needle, items, (item) => item.title).slice(0, 12)

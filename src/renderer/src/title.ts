@@ -6,7 +6,7 @@
  * live as the sanitized name, and a refused rename keeps the old Title.
  */
 
-import { previewTitle, sanitizeTitle } from '../../shared/filename'
+import { normalizeDisplayTitle, sanitizeTitle } from '../../shared/filename'
 
 export interface TitleState {
   title: string
@@ -83,12 +83,7 @@ export class InlineTitle {
       }
       // Typing after a refused rename makes the Title editable again.
       this.editing = true
-      const raw = this.element.textContent ?? ''
-      const preview = previewTitle(raw)
-      if (preview !== raw) {
-        this.element.textContent = preview
-        this.caretToEnd()
-      }
+      this.updateFilenameHint()
       this.clearError()
     })
 
@@ -197,7 +192,39 @@ export class InlineTitle {
     this.element.textContent = this.committed
     this.element.dataset.draft = 'false'
     this.draft = false
+    this.clearFilenameHint()
     if (clearError) this.clearError()
+  }
+
+  private subtitleElement(): HTMLElement | null {
+    const subtitle = this.element.parentElement?.querySelector('#doc-subtitle')
+    return subtitle instanceof HTMLElement ? subtitle : null
+  }
+
+  private updateFilenameHint(): void {
+    if (this.daily) return
+    const subtitle = this.subtitleElement()
+    if (subtitle === null) return
+
+    const display = normalizeDisplayTitle(this.element.textContent ?? '')
+    const stem = sanitizeTitle(display)
+
+    if (display !== '' && stem !== display) {
+      const targetName = stem === '' ? 'Untitled' : stem
+      subtitle.textContent = `Saved as ${targetName}.md`
+      subtitle.hidden = false
+    } else {
+      subtitle.textContent = ''
+      subtitle.hidden = true
+    }
+  }
+
+  private clearFilenameHint(): void {
+    if (this.daily) return
+    const subtitle = this.subtitleElement()
+    if (subtitle === null) return
+    subtitle.textContent = ''
+    subtitle.hidden = true
   }
 
   private cancel(): void {
@@ -212,7 +239,7 @@ export class InlineTitle {
     if (!this.editing || this.committing || this.daily) return
 
     const raw = this.element.textContent ?? ''
-    const title = sanitizeTitle(raw)
+    const title = normalizeDisplayTitle(raw)
 
     if (!this.draft && title === '') {
       // Clearing an existing Title is a cancel, not a rename to Untitled.
@@ -235,6 +262,7 @@ export class InlineTitle {
         this.revert(false)
       } else {
         this.draft = false
+        this.clearFilenameHint()
       }
     } finally {
       this.committing = false

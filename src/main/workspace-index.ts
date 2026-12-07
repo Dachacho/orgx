@@ -18,10 +18,10 @@ import {
   type Dirent
 } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { isDailyFilename, titleFromFilename } from '../shared/filename'
+import { isDailyFilename, splitDocumentTitle, titleFromFilename } from '../shared/filename'
 import { outlineHeadings, parse, type Node as MarkdownNode, type NodeState } from '../shared/markdown'
 
-const CACHE_VERSION = 1
+const CACHE_VERSION = 2
 const SEARCH_LIMIT = 200
 const SNIPPET_LIMIT = 120
 
@@ -204,12 +204,15 @@ export function indexDocument(
   unreadable: boolean
 ): IndexedDocument {
   const nodes: IndexedNode[] = []
+  const split = unreadable ? { title: null, body: '' } : splitDocumentTitle(text)
+  const effectiveTitle = split.title ?? title
+  const bodyText = split.body
 
   if (!unreadable) {
     try {
-      const headings = outlineHeadings(text)
+      const headings = outlineHeadings(bodyText)
       const entries: TreeNode[] = []
-      collectNodes(parse(text).nodes, '', entries)
+      collectNodes(parse(bodyText).nodes, '', entries)
 
       entries.forEach(({ node, parentPath }, index) => {
         const heading = headings[index]
@@ -224,7 +227,7 @@ export function indexDocument(
           deadline: properties.deadline ?? null,
           id: properties.id ?? null,
           properties,
-          line: lineAt(text, heading.from),
+          line: lineAt(bodyText, heading.from),
           offset: heading.from,
           body: node.body
         })
@@ -236,7 +239,16 @@ export function indexDocument(
     }
   }
 
-  return { documentPath, title, isDaily, mtimeMs, size, nodes, text, unreadable }
+  return {
+    documentPath,
+    title: effectiveTitle,
+    isDaily,
+    mtimeMs,
+    size,
+    nodes,
+    text: bodyText,
+    unreadable
+  }
 }
 
 function emptyDocument(
