@@ -226,9 +226,12 @@ const folding: Extension = [
 ]
 
 function headingDecoration(heading: OutlineHeading): Range<Decoration>[] {
+  const classes = ['cm-outline-heading', `cm-outline-level-${heading.level}`]
+  if (heading.state === 'DONE') classes.push('cm-outline-done')
+
   return [
     Decoration.line({
-      class: `cm-outline-heading cm-outline-level-${heading.level}`,
+      class: classes.join(' '),
       attributes: { 'data-outline-level': String(heading.level) }
     }).range(heading.from),
     Decoration.mark({ class: 'cm-outline-hashes' }).range(heading.from, heading.hashEnd)

@@ -12,6 +12,8 @@ export const OUTLINE_COMMANDS: readonly RevealCommand[] = [
   { id: 'promote', keys: ['Shift', 'Tab'], label: 'Promote' },
   { id: 'fold', keys: ['Alt', '←'], label: 'Fold' },
   { id: 'unfold', keys: ['Alt', '→'], label: 'Unfold' },
+  { id: 'state', keys: [commandKey, '↵'], label: 'State' },
+  { id: 'deadline', keys: [commandKey, 'D'], label: 'Deadline' },
   { id: 'undo', keys: [commandKey, 'Z'], label: 'Undo' },
   { id: 'redo', keys: [commandKey, '⇧', 'Z'], label: 'Redo' }
 ]

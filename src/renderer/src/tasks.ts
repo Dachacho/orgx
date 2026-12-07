@@ -1,0 +1,191 @@
+/**
+ * Pure State and deadline edits over the Markdown buffer.
+ *
+ * Both commands stay inside the heading line and the property lines directly
+ * beneath it, so the body, the children and every line the command did not have
+ * to touch survive byte for byte.
+ */
+
+import { outlineHeadings, type OutlineHeading } from '../../shared/markdown'
+import { nodeIndexAt, type StructuralEdit } from './structure'
+
+export type TaskResult =
+  | { kind: 'edit'; changes: readonly StructuralEdit[] }
+  | { kind: 'noop'; message: string }
+  | null
+
+export interface PropertyLine {
+  key: string
+  /** Offset of the line's first character. */
+  from: number
+  /** Offset where the value starts, after `key::` and its spacing. */
+  valueFrom: number
+  /** Offset just before the line's terminator. */
+  textEnd: number
+  /** Offset just after the line's terminator. */
+  lineEnd: number
+  ending: string
+}
+
+interface PropertyBlock {
+  properties: readonly PropertyLine[]
+  /** Offset where the property lines start, just after the heading's newline. */
+  start: number
+  /** Offset after the last property line's terminator. */
+  end: number
+}
+
+const PROPERTY = /^( {0,3})([^:\s]+)::([ \t]*)(.*)$/
+
+function edit(changes: readonly StructuralEdit[]): TaskResult {
+  return { kind: 'edit', changes }
+}
+
+function endingAt(source: string, index: number): string {
+  if (source.startsWith('\r\n', index)) return '\r\n'
+  if (source.startsWith('\n', index)) return '\n'
+  if (source.startsWith('\r', index)) return '\r'
+  return ''
+}
+
+function defaultEnding(source: string): string {
+  if (source.includes('\r\n')) return '\r\n'
+  if (source.includes('\r')) return '\r'
+  return '\n'
+}
+
+/** The heading line's own terminator, or the empty string at end of file. */
+function headingEnding(source: string, heading: OutlineHeading): string {
+  return endingAt(source, heading.lineEnd)
+}
+
+/**
+ * The `key:: value` lines directly under a heading. The run stops at the first
+ * line that is not a property, so body text is never mistaken for metadata.
+ */
+function readPropertyBlock(source: string, heading: OutlineHeading): PropertyBlock {
+  const headingNewline = headingEnding(source, heading)
+  const start = heading.lineEnd + headingNewline.length
+  const properties: PropertyLine[] = []
+  let cursor = start
+
+  while (cursor < source.length) {
+    let textEnd = cursor
+    while (textEnd < source.length && source[textEnd] !== '\n' && source[textEnd] !== '\r') {
+      textEnd += 1
+    }
+
+    const text = source.slice(cursor, textEnd)
+    const match = PROPERTY.exec(text)
+    if (!match) break
+
+    const separator = match[3]!
+    const ending = endingAt(source, textEnd)
+    properties.push({
+      key: match[2]!,
+      from: cursor,
+      valueFrom: cursor + match[1]!.length + match[2]!.length + 2 + separator.length,
+      textEnd,
+      lineEnd: textEnd + ending.length,
+      ending
+    })
+    cursor = textEnd + ending.length
+  }
+
+  return { properties, start, end: cursor }
+}
+
+/** The deadline line belonging to a heading, if it has one. */
+export function readNodeDeadline(source: string, heading: OutlineHeading): PropertyLine | null {
+  return readPropertyBlock(source, heading).properties.find((line) => line.key === 'deadline') ?? null
+}
+
+function headingAt(source: string, position: number): OutlineHeading | null {
+  const headings = outlineHeadings(source)
+  const index = nodeIndexAt(headings, position)
+  return index === -1 ? null : (headings[index] ?? null)
+}
+
+/**
+ * `none → TODO → DONE → none`. Only the keyword on the heading line changes,
+ * so a DONE Task keeps its deadline and every other property.
+ */
+export function cycleState(source: string, position: number): TaskResult {
+  const heading = headingAt(source, position)
+  if (heading === null) return null
+
+  if (heading.state === null) {
+    const needsLeadingSpace = heading.titleFrom === heading.hashEnd
+    const needsTrailingSpace = heading.titleFrom < heading.lineEnd
+    const insert = `${needsLeadingSpace ? ' ' : ''}TODO${needsTrailingSpace ? ' ' : ''}`
+    return edit([{ from: heading.titleFrom, to: heading.titleFrom, insert }])
+  }
+
+  if (heading.stateFrom === null || heading.stateTo === null) return null
+
+  if (heading.state === 'TODO') {
+    return edit([{ from: heading.stateFrom, to: heading.stateTo, insert: 'DONE' }])
+  }
+
+  // DONE → none also removes the separator around the keyword so the heading
+  // does not keep a stray gap or trailing space.
+  const removeFrom =
+    heading.titleFrom === heading.lineEnd ? heading.hashEnd : heading.stateFrom
+  return edit([{ from: removeFrom, to: heading.titleFrom, insert: '' }])
+}
+
+function insertion(
+  source: string,
+  heading: OutlineHeading,
+  block: PropertyBlock,
+  text: string
+): StructuralEdit {
+  const headingNewline = headingEnding(source, heading)
+  const last = block.properties[block.properties.length - 1]
+  const ending = last?.ending || headingNewline
+
+  if (block.properties.length === 0 && headingNewline === '') {
+    return { from: heading.lineEnd, to: heading.lineEnd, insert: `${defaultEnding(source)}${text}` }
+  }
+
+  if (block.end === source.length) {
+    const fileEnding = last?.ending ?? headingNewline
+    if (fileEnding === '') {
+      return { from: block.end, to: block.end, insert: `${defaultEnding(source)}${text}` }
+    }
+    // Keep a file that ended with a newline ending with one.
+    return { from: block.end, to: block.end, insert: `${text}${fileEnding}` }
+  }
+
+  return { from: block.end, to: block.end, insert: `${text}${ending || defaultEnding(source)}` }
+}
+
+/**
+ * Set, update or clear `deadline:: YYYY-MM-DD` on the Node holding `position`.
+ * A new property joins the end of the existing property block (or sits directly
+ * under the heading when there is none); an existing one is updated in place.
+ * Passing null removes the line.
+ */
+export function setDeadline(source: string, position: number, isoDate: string | null): TaskResult {
+  const heading = headingAt(source, position)
+  if (heading === null) return null
+
+  const block = readPropertyBlock(source, heading)
+  const existing = block.properties.find((line) => line.key === 'deadline')
+
+  if (existing !== undefined) {
+    if (isoDate === null) {
+      return edit([{ from: existing.from, to: existing.lineEnd, insert: '' }])
+    }
+
+    if (source.slice(existing.valueFrom, existing.textEnd) === isoDate) {
+      return { kind: 'noop', message: '' }
+    }
+
+    return edit([{ from: existing.valueFrom, to: existing.textEnd, insert: isoDate }])
+  }
+
+  if (isoDate === null) return { kind: 'noop', message: 'There is no deadline to clear.' }
+
+  return edit([insertion(source, heading, block, `deadline:: ${isoDate}`)])
+}

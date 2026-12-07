@@ -107,6 +107,12 @@ interface ParsedHeading {
   level: HeadingLevel
   state: NodeState | null
   title: string
+  /** Offset within the line where the state keyword starts, or null. */
+  stateFrom: number | null
+  /** Offset within the line just after the state keyword, or null. */
+  stateTo: number | null
+  /** Offset within the line where the title starts. */
+  titleFrom: number
   format: HeadingFormat
 }
 
@@ -366,17 +372,23 @@ function parseHeadingLine(line: Line): ParsedHeading | null {
 
   let state: NodeState | null = null
   let stateSeparator = ''
+  let stateFrom: number | null = null
+  let stateTo: number | null = null
+  let titleFrom = match[1]!.length + level + separator.length
   const stateMatch = STATE.exec(rest)
   if (stateMatch) {
     const stateToken = stateMatch[1]!
     if (isNodeState(stateToken)) {
       state = stateToken
+      stateFrom = titleFrom
+      stateTo = stateFrom + stateToken.length
       rest = rest.slice(stateMatch[0].length)
       const whitespace = /^[ \t]+/.exec(rest)
       if (whitespace) {
         stateSeparator = whitespace[0]
         rest = rest.slice(stateSeparator.length)
       }
+      titleFrom = stateTo + stateSeparator.length
     }
   }
 
@@ -393,6 +405,9 @@ function parseHeadingLine(line: Line): ParsedHeading | null {
     level,
     state,
     title: rest,
+    stateFrom,
+    stateTo,
+    titleFrom,
     format: {
       indent: match[1]!,
       separator,
@@ -487,6 +502,12 @@ export interface OutlineHeading {
   lineEnd: number
   /** Offset just after the leading hashes. */
   hashEnd: number
+  /** Where the state keyword starts, or null when the heading has none. */
+  stateFrom: number | null
+  /** Offset just after the state keyword, or null when the heading has none. */
+  stateTo: number | null
+  /** Where the heading title starts, after any state keyword and its space. */
+  titleFrom: number
   /** Where folding this Node starts, or null when it has nothing beneath it. */
   foldFrom: number | null
   /**
@@ -515,6 +536,9 @@ export function outlineHeadings(source: string): OutlineHeading[] {
       from: line.start,
       lineEnd: textEnd(line),
       hashEnd: line.start + entry.heading.format.indent.length + entry.heading.level,
+      stateFrom: entry.heading.stateFrom === null ? null : line.start + entry.heading.stateFrom,
+      stateTo: entry.heading.stateTo === null ? null : line.start + entry.heading.stateTo,
+      titleFrom: line.start + entry.heading.titleFrom,
       foldFrom: null as number | null,
       foldTo: textEnd(line)
     }
