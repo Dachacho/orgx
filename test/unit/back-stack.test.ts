@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { createBackStack, type BackEntry } from '../../src/renderer/src/back-stack'
+import {
+  AGENDA_ENTRY,
+  createBackStack,
+  type BackEntry
+} from '../../src/renderer/src/back-stack'
 
 function entry(path: string, scrollTop = 0, caret = 0): BackEntry {
   return { documentPath: path, scrollTop, caret }
@@ -68,5 +72,26 @@ describe('createBackStack', () => {
     stack.push(entry('/ws/a.md'))
     stack.clear()
     expect(stack.canGoBack()).toBe(false)
+  })
+
+  it('keeps the Agenda entry distinct from a Document with the same fields', () => {
+    const stack = createBackStack()
+    const emptyDocument = entry('', 0, 0)
+    stack.push(emptyDocument)
+    stack.push(AGENDA_ENTRY)
+    expect(stack.size()).toBe(2)
+
+    expect(stack.pop()).toEqual(AGENDA_ENTRY)
+    expect(stack.pop()).toEqual(emptyDocument)
+  })
+
+  it('drops a redundant Agenda push but keeps Agenda and Document apart', () => {
+    const stack = createBackStack()
+    stack.push(AGENDA_ENTRY)
+    stack.push(AGENDA_ENTRY)
+    expect(stack.size()).toBe(1)
+
+    stack.push(entry('/ws/a.md'))
+    expect(stack.size()).toBe(2)
   })
 })

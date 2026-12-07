@@ -1,5 +1,7 @@
 import type { BootstrapState, OrgxApi, UiPrefs } from '../../shared/api'
+import type { AgendaSection } from '../../shared/agenda'
 import { splitDocumentTitle } from '../../shared/filename'
+import { AgendaView } from './agenda'
 import { BacklinksPanel } from './backlinks'
 import { SaveBanner } from './banner'
 import { REVEAL_CONTEXTS } from './commands'
@@ -25,6 +27,9 @@ const editorElement = element('#editor', HTMLDivElement)
 const noticeElement = element('#notice', HTMLDivElement)
 const revealElement = element('#reveal', HTMLDivElement)
 const bannerElement = element('#banner', HTMLDivElement)
+const docHeaderElement = element('#doc-header', HTMLDivElement)
+const agendaViewElement = element('#agenda-view', HTMLElement)
+const agendaSectionsElement = element('#agenda-sections', HTMLElement)
 const rootElement = element('#app', HTMLDivElement)
 const sidebarElement = element('#sidebar', HTMLElement)
 const sidebarListElement = element('#sidebar-documents', HTMLElement)
@@ -85,10 +90,27 @@ async function start(): Promise<void> {
   const sidebar = new Sidebar(sidebarElement, sidebarListElement, sidebarToggleElement, {
     onOpen: (documentPath) => void navigator?.navigate(documentPath),
     onToday: () => void navigator?.openToday(),
-    onAgenda: () => reveal.flash('Agenda is not in this cut yet.'),
+    onAgenda: () => void navigator?.openAgenda(),
     onToggle: (collapsed) => navigator?.setSidebarCollapsed(collapsed)
   })
   sidebar.initialize(prefs.sidebarCollapsed)
+
+  const agendaView = new AgendaView(agendaViewElement, agendaSectionsElement, {
+    onJump: (row) => void navigator?.jumpToAgenda(row),
+    onToggle: (row) => void navigator?.toggleAgendaState(row),
+    onClose: () => void navigator?.closeAgenda()
+  })
+
+  /** The Agenda replaces the editor canvas; the Title, banner and Backlinks leave with it. */
+  function renderAgenda(sections: readonly AgendaSection[] | null): void {
+    const open = sections !== null
+    rootElement.dataset.view = open ? 'agenda' : 'document'
+    docHeaderElement.hidden = open
+    editorElement.hidden = open
+    backlinksElement.hidden = open
+    if (sections === null) agendaView.hide()
+    else agendaView.show(sections)
+  }
 
   const title = new InlineTitle(titleElement, titleErrorElement, {
     onCommit: (value) =>
@@ -122,7 +144,8 @@ async function start(): Promise<void> {
     initialPrefs: prefs,
     onBackAvailability: (canGoBack) => {
       backButton.disabled = !canGoBack
-    }
+    },
+    onAgenda: renderAgenda
   })
 
   const currentNavigator = navigator
@@ -143,7 +166,7 @@ async function start(): Promise<void> {
         openSearch: () => openSearch(),
         toggleSidebar: () => currentNavigator.toggleSidebar()
       }),
-      onClose: () => editor.focus()
+      onClose: () => (currentNavigator.isAgendaOpen() ? agendaViewElement.focus() : editor.focus())
     })
   }
 
@@ -154,7 +177,7 @@ async function start(): Promise<void> {
         openResult: (result) => void currentNavigator.openResult(result),
         createDocument: (query) => void currentNavigator.createAndOpen(query)
       }),
-      onClose: () => editor.focus()
+      onClose: () => (currentNavigator.isAgendaOpen() ? agendaViewElement.focus() : editor.focus())
     })
   }
 
@@ -162,6 +185,25 @@ async function start(): Promise<void> {
     if (overlay.isOpen()) return
 
     const mod = isMac ? event.metaKey : event.ctrlKey
+
+    if (mod && event.shiftKey && event.key.toLowerCase() === 'a') {
+      event.preventDefault()
+      void currentNavigator.openAgenda()
+      return
+    }
+
+    if (currentNavigator.isAgendaOpen()) {
+      if (agendaView.handleKeydown(event)) {
+        event.preventDefault()
+        return
+      }
+
+      if (mod && event.key === '[') {
+        event.preventDefault()
+        void currentNavigator.closeAgenda()
+        return
+      }
+    }
 
     if (mod && !event.altKey && event.key.toLowerCase() === 'k') {
       event.preventDefault()

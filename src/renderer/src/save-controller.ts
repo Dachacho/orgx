@@ -60,6 +60,12 @@ export interface SaveController {
   isConflicted(): boolean
   /** Cancel timers without writing, for a Document switch that reads first. */
   cancel(): void
+  /**
+   * Adopt bytes another view just wrote (the Agenda's State toggle). The stamp
+   * moves with the disk so returning to the editor cannot manufacture a false
+   * external-edit conflict.
+   */
+  adoptDisk(stamp: DocumentStamp): void
 }
 
 const IPC_WRAPPER = /^Error invoking remote method '[^']+': (?:Error: )?/
@@ -306,6 +312,17 @@ export function createSaveController(options: SaveControllerOptions): SaveContro
 
     cancel() {
       scheduler.cancel()
+    },
+
+    adoptDisk(next) {
+      // The bytes on disk already are the buffer; a queued write would only
+      // race the next view with a stale stamp.
+      scheduler.cancel()
+      stamp = stampOf(next)
+      dirty = false
+      conflict = null
+      lastError = null
+      options.onConflict(null)
     }
   }
 }

@@ -20,6 +20,13 @@ import type {
   UiPrefs
 } from '../../shared/api'
 import {
+  buildAgenda,
+  toggleTaskDone,
+  type AgendaRow,
+  type AgendaSection,
+  type AgendaSourceNode
+} from '../../shared/agenda'
+import {
   composeDocumentText,
   fileName,
   formatCalendarDay,
@@ -29,7 +36,7 @@ import {
   titleFromFilename
 } from '../../shared/filename'
 import { createLinkResolver, type LinkTarget } from '../../shared/links'
-import { createBackStack, type BackEntry } from './back-stack'
+import { AGENDA_ENTRY, createBackStack, type BackEntry } from './back-stack'
 import type { BacklinksPanel } from './backlinks'
 import type { SaveBanner } from './banner'
 import type { EditorPosition, OutlineEditor } from './editor'
@@ -49,6 +56,8 @@ export interface NavigatorOptions {
   backlinks: BacklinksPanel
   initialPrefs: UiPrefs
   onBackAvailability: (canGoBack: boolean) => void
+  /** The Agenda opened with these sections, or closed with null. */
+  onAgenda: (sections: readonly AgendaSection[] | null) => void
 }
 
 export interface Navigator {
@@ -58,6 +67,15 @@ export interface Navigator {
   openItem: (item: SwitcherRecord) => Promise<void>
   openResult: (result: SearchRecord) => Promise<void>
   openToday: () => Promise<void>
+  /** Open the Agenda, flushing the current buffer first. */
+  openAgenda: () => Promise<void>
+  /** Leave the Agenda and restore whatever was open before it. */
+  closeAgenda: () => Promise<void>
+  /** Jump from the Agenda to its Node, pushing the Agenda back. */
+  jumpToAgenda: (row: AgendaRow) => Promise<void>
+  /** Mark an Agenda Task DONE through the atomic save path. */
+  toggleAgendaState: (row: AgendaRow) => Promise<void>
+  isAgendaOpen: () => boolean
   /** A switcher/search create offer: `<title>.md`, then open it. */
   createAndOpen: (title: string) => Promise<void>
   /** `⌘⇧N`: an untitled draft with the Title focused. */
@@ -146,6 +164,7 @@ export function createNavigator(options: NavigatorOptions): Navigator {
   let switching = false
   let backlinkTimer: ReturnType<typeof setTimeout> | null = null
   let backlinkRequest = 0
+  let agendaOpen = false
 
   /** Today's Daily Document may not exist on disk until its first write. */
   function isTodayPath(documentPath: string): boolean {
@@ -209,6 +228,7 @@ export function createNavigator(options: NavigatorOptions): Navigator {
   }
 
   function createController(documentPath: string, stamp: DocumentStamp): void {
+    save?.cancel()
     save = createSaveController({
       api,
       documentPath,
@@ -279,6 +299,7 @@ export function createNavigator(options: NavigatorOptions): Navigator {
       isDaily: current.isDaily,
       subtitle: current.isDaily ? dailySubtitle(current.title) : null
     })
+    sidebar.setAgendaActive(agendaOpen)
     sidebar.render(documents, current.documentPath, prefs.recentDocuments)
     options.onBackAvailability(backStack.canGoBack())
 
@@ -297,6 +318,50 @@ export function createNavigator(options: NavigatorOptions): Navigator {
       return
     }
     sidebar.render(documents, current.documentPath, prefs.recentDocuments)
+  }
+
+  /** Map the Index's switcher rows to the plain records the Agenda consumes. */
+  function agendaSources(items: readonly SwitcherRecord[]): AgendaSourceNode[] {
+    const documentTitles = new Map<string, string>()
+    for (const item of items) {
+      if (item.kind === 'document') documentTitles.set(item.documentPath, item.title)
+    }
+
+    return items
+      .filter((item) => item.kind === 'node')
+      .map((item) => ({
+        documentPath: item.documentPath,
+        documentTitle:
+          documentTitles.get(item.documentPath) ?? titleFromFilename(fileName(item.documentPath)),
+        title: item.title,
+        headingPath: item.headingPath,
+        state: item.state,
+        deadline: item.deadline,
+        line: item.line,
+        offset: item.offset
+      }))
+  }
+
+  async function loadAgendaSections(): Promise<readonly AgendaSection[]> {
+    try {
+      return buildAgenda(agendaSources(await api.switcherItems())).sections
+    } catch {
+      reveal.flash('Could not read the Workspace.')
+      return []
+    }
+  }
+
+  /**
+   * A Document was chosen while the Agenda was open (sidebar, switcher, Today).
+   * Drop the view and the entry that opening it pushed, so the next Back does
+   * not resurrect a view the person already left.
+   */
+  function leaveAgendaView(): void {
+    if (!agendaOpen) return
+    agendaOpen = false
+    options.onAgenda(null)
+    backStack.pop()
+    syncChrome()
   }
 
   async function flushCurrent(): Promise<boolean> {
@@ -340,10 +405,32 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     }
   }
 
-  async function navigate(documentPath: string, position?: EditorPosition): Promise<void> {
-    if (switching) return
+  async function restoreDocumentEntry(entry: BackEntry): Promise<void> {
+    const snapshot = await api.readDocument(entry.documentPath)
+    if (!snapshot.exists && !isTodayPath(entry.documentPath)) {
+      reveal.flash('That Document is no longer on disk.')
+      syncChrome()
+      return
+    }
+
+    const history = await loadHistory(entry.documentPath)
+    adoptDocument(snapshot, history, { caret: entry.caret, scrollTop: entry.scrollTop })
+    recordRecent(entry.documentPath)
+    await refreshDocuments()
+    syncChrome()
+    editor.focus()
+  }
+
+  /**
+   * The shared navigation body. `pushCurrent` is false only when the caller
+   * already pushed a view (the Agenda) in place of the Document it leaves.
+   */
+  async function navigateTo(
+    documentPath: string,
+    position: EditorPosition | undefined,
+    pushCurrent: boolean
+  ): Promise<void> {
     await title.settle()
-    if (switching) return
 
     if (current.draft) {
       // Moving away from a draft commits it as an Untitled Document first.
@@ -353,8 +440,10 @@ export function createNavigator(options: NavigatorOptions): Navigator {
 
     if (current.documentPath === documentPath) {
       if (position !== undefined) {
-        const previous = captureForCurrent()
-        if (previous !== null) backStack.push(previous)
+        if (pushCurrent) {
+          const previous = captureForCurrent()
+          if (previous !== null) backStack.push(previous)
+        }
         editor.goTo(position)
         options.onBackAvailability(backStack.canGoBack())
       }
@@ -362,25 +451,160 @@ export function createNavigator(options: NavigatorOptions): Navigator {
       return
     }
 
+    if (!(await flushCurrent())) return
+
+    const snapshot = await api.readDocument(documentPath)
+    if (!snapshot.exists && !isTodayPath(documentPath)) {
+      reveal.flash('That Document is no longer on disk.')
+      return
+    }
+
+    const history = await loadHistory(documentPath)
+    if (pushCurrent) {
+      const previous = captureForCurrent()
+      if (previous !== null) backStack.push(previous)
+    }
+
+    adoptDocument(snapshot, history, position)
+    recordRecent(documentPath)
+    await refreshDocuments()
+    syncChrome()
+    editor.focus()
+  }
+
+  async function navigate(documentPath: string, position?: EditorPosition): Promise<void> {
+    if (switching) return
+    await title.settle()
+    if (switching) return
+
+    leaveAgendaView()
+    switching = true
+    try {
+      await navigateTo(documentPath, position, true)
+    } finally {
+      switching = false
+    }
+  }
+
+  async function openAgenda(): Promise<void> {
+    if (switching) return
+    await title.settle()
+    if (switching) return
+
+    if (current.draft) {
+      const committed = await commitDraft('')
+      if (!committed) return
+    }
+
+    if (!(await flushCurrent())) return
+
+    if (agendaOpen) {
+      options.onAgenda(await loadAgendaSections())
+      return
+    }
+
+    switching = true
+    try {
+      const previous = captureForCurrent()
+      if (previous !== null) backStack.push(previous)
+
+      agendaOpen = true
+      await refreshDocuments()
+      const sections = await loadAgendaSections()
+      options.onAgenda(sections)
+      syncChrome()
+    } finally {
+      switching = false
+    }
+  }
+
+  async function closeAgenda(): Promise<void> {
+    if (switching || !agendaOpen) return
+    await title.settle()
+    if (switching) return
+
+    switching = true
+    try {
+      agendaOpen = false
+      options.onAgenda(null)
+
+      const entry = backStack.pop()
+      options.onBackAvailability(backStack.canGoBack())
+
+      if (entry !== undefined && entry.agenda !== true) {
+        await restoreDocumentEntry(entry)
+      } else {
+        await refreshDocuments()
+        syncChrome()
+        editor.focus()
+      }
+    } finally {
+      switching = false
+    }
+  }
+
+  async function jumpToAgenda(row: AgendaRow): Promise<void> {
+    if (!agendaOpen) {
+      await navigate(row.documentPath, { offset: row.offset, line: row.line })
+      return
+    }
+    if (switching) return
+
+    await title.settle()
+    if (switching) return
+
     switching = true
     try {
       if (!(await flushCurrent())) return
 
-      const snapshot = await api.readDocument(documentPath)
-      if (!snapshot.exists && !isTodayPath(documentPath)) {
-        reveal.flash('That Document is no longer on disk.')
+      agendaOpen = false
+      options.onAgenda(null)
+      backStack.push(AGENDA_ENTRY)
+      syncChrome()
+
+      await navigateTo(row.documentPath, { offset: row.offset, line: row.line }, false)
+    } finally {
+      switching = false
+    }
+  }
+
+  async function toggleAgendaState(row: AgendaRow): Promise<void> {
+    if (row.state !== 'TODO' || switching) return
+
+    switching = true
+    try {
+      if (!(await flushCurrent())) return
+
+      const snapshot = await api.readDocument(row.documentPath)
+      const split = splitDocumentTitle(snapshot.text)
+      const nextBody = toggleTaskDone(split.body, row.offset)
+      if (nextBody === null) {
+        reveal.flash('That Task is no longer in the file.')
+        options.onAgenda(await loadAgendaSections())
         return
       }
 
-      const history = await loadHistory(documentPath)
-      const previous = captureForCurrent()
-      if (previous !== null) backStack.push(previous)
+      const nextText = composeDocumentText(split.title, nextBody)
+      const result = await api.write(row.documentPath, nextText, stampOf(snapshot))
+      if (result.kind === 'conflict') {
+        reveal.flash('That Document changed on disk. Reopen the Agenda.')
+        options.onAgenda(await loadAgendaSections())
+        return
+      }
 
-      adoptDocument(snapshot, history, position)
-      recordRecent(documentPath)
+      // The Agenda and the editor must share one stamp after an in-place write;
+      // otherwise returning to the Document would look like an external edit.
+      if (current.documentPath === result.documentPath) {
+        applyingReload = true
+        editor.replaceDoc(nextBody)
+        applyingReload = false
+        save?.adoptDisk(stampOf(result))
+      }
+
       await refreshDocuments()
-      syncChrome()
-      editor.focus()
+      options.onAgenda(await loadAgendaSections())
+    } catch (error) {
+      reveal.flash(`Could not mark that Task DONE — ${reasonOf(error)}`)
     } finally {
       switching = false
     }
@@ -401,6 +625,7 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     if (switching) return
     await title.settle()
     if (switching) return
+    leaveAgendaView()
     switching = true
     try {
       if (!(await flushCurrent())) return
@@ -432,6 +657,8 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     if (switching) return
     await title.settle()
     if (switching) return
+
+    if (!current.draft && !(await flushCurrent())) return
 
     let targets: readonly LinkTargetRecord[]
     try {
@@ -488,7 +715,9 @@ export function createNavigator(options: NavigatorOptions): Navigator {
 
   async function openToday(): Promise<void> {
     const day = formatCalendarDay(new Date())
+    leaveAgendaView()
     if (!current.draft && current.isDaily && current.title === day) {
+      syncChrome()
       editor.focus()
       return
     }
@@ -513,6 +742,7 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     if (switching) return
     await title.settle()
     if (switching) return
+    leaveAgendaView()
     if (current.draft) {
       title.focus()
       return
@@ -540,6 +770,7 @@ export function createNavigator(options: NavigatorOptions): Navigator {
       }
 
       title.beginDraft()
+      backlinks.render([], null)
       sidebar.render(documents, null, prefs.recentDocuments)
       options.onBackAvailability(backStack.canGoBack())
     } finally {
@@ -608,6 +839,11 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     await title.settle()
     if (switching) return
 
+    if (agendaOpen) {
+      await closeAgenda()
+      return
+    }
+
     if (!current.draft && !(await flushCurrent())) return
 
     const entry = backStack.pop()
@@ -616,18 +852,16 @@ export function createNavigator(options: NavigatorOptions): Navigator {
 
     switching = true
     try {
-      const snapshot = await api.readDocument(entry.documentPath)
-      if (!snapshot.exists && !isTodayPath(entry.documentPath)) {
-        reveal.flash('That Document is no longer on disk.')
+      if (entry.agenda === true) {
+        agendaOpen = true
+        const sections = await loadAgendaSections()
+        await refreshDocuments()
+        syncChrome()
+        options.onAgenda(sections)
         return
       }
 
-      const history = await loadHistory(entry.documentPath)
-      adoptDocument(snapshot, history, { caret: entry.caret, scrollTop: entry.scrollTop })
-      recordRecent(entry.documentPath)
-      await refreshDocuments()
-      syncChrome()
-      editor.focus()
+      await restoreDocumentEntry(entry)
     } finally {
       switching = false
     }
@@ -660,6 +894,11 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     openItem,
     openResult,
     openToday,
+    openAgenda,
+    closeAgenda,
+    jumpToAgenda,
+    toggleAgendaState,
+    isAgendaOpen: () => agendaOpen,
     createAndOpen,
     createDraft,
     commitTitle,

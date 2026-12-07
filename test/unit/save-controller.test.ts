@@ -235,6 +235,24 @@ describe('createSaveController', () => {
     expect(saveApi.flushWrite).toHaveBeenCalledWith(PATH, 'unsaved mine', INITIAL)
   })
 
+  it('adopts a stamp written by another view, so the next save is not a conflict', async () => {
+    vi.useFakeTimers()
+    const saveApi = api()
+    const test = harness(saveApi)
+    const agendaStamp: DocumentStamp = { exists: true, mtimeMs: 7, hash: 'agenda' }
+
+    test.controller.touch()
+    test.controller.adoptDisk(agendaStamp)
+
+    expect(test.controller.isDirty()).toBe(false)
+    expect(test.controller.isConflicted()).toBe(false)
+
+    test.controller.touch()
+    await vi.advanceTimersByTimeAsync(500)
+
+    expect(saveApi.write).toHaveBeenCalledWith(PATH, 'buffer', agendaStamp)
+  })
+
   it('strips Electron IPC wrapper prefixes from save failure reasons', () => {
     expect(
       reasonOf(new Error("Error invoking remote method 'doc:write': Error: EACCES: permission denied"))

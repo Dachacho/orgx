@@ -53,6 +53,7 @@ export interface LinkEditorController {
 }
 
 interface TargetState {
+  loaded: boolean
   targets: readonly LinkTargetRecord[]
   resolver: LinkResolver
 }
@@ -60,12 +61,12 @@ interface TargetState {
 const setTargets = StateEffect.define<readonly LinkTargetRecord[]>()
 
 const targetsField = StateField.define<TargetState>({
-  create: () => ({ targets: [], resolver: createLinkResolver([]) }),
+  create: () => ({ loaded: false, targets: [], resolver: createLinkResolver([]) }),
   update(value, transaction) {
     let next = value
     for (const effect of transaction.effects) {
       if (effect.is(setTargets)) {
-        next = { targets: effect.value, resolver: createLinkResolver(effect.value) }
+        next = { loaded: true, targets: effect.value, resolver: createLinkResolver(effect.value) }
       }
     }
     return next
@@ -222,7 +223,7 @@ class LinkHighlighter {
   private build(view: EditorView): DecorationSet {
     const source = view.state.doc.toString()
     const targetState = view.state.field(targetsField)
-    const known = targetState.targets.length > 0
+    const known = targetState.loaded
     const decorations: Range<Decoration>[] = []
 
     for (const token of extractLinks(source)) {

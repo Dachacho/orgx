@@ -224,13 +224,14 @@ test('the sidebar toggles, lists Today and Documents, and remembers being open',
   await expect(active).toHaveText('Alpha')
   await expect(active).toHaveAttribute('aria-current', 'page')
 
-  // Agenda is a clean entry point for a later cut.
+  // The Agenda is a real view now; Esc returns to the Document it came from.
   await sidebar.locator('[data-nav="agenda"]').click()
-  await expect(first.window.locator('#reveal .reveal-message')).toContainText(
-    'Agenda is not in this cut yet'
-  )
-  await first.window.keyboard.press('ArrowDown')
-  await expect(first.window.locator('#reveal .reveal-message')).toHaveCount(0)
+  await expect(first.window.locator('#agenda-view')).toBeVisible()
+  await expect(first.window.locator('.agenda-title')).toHaveText('Agenda')
+  await expect(sidebar.locator('[data-nav="agenda"]')).toHaveClass(/sidebar-row-active/)
+  await first.window.keyboard.press('Escape')
+  await expect(first.window.locator('#agenda-view')).toBeHidden()
+  await expect(first.window.locator('#doc-title')).toHaveText('Alpha')
 
   await sidebar.locator('[data-nav="today"]').click()
   await expect(first.window.locator('#doc-title')).toHaveText(dailyTitle(box))
@@ -484,9 +485,12 @@ test('the Reveal line stays calm, shows four hints and clears notices on time', 
 
   await openSidebar(window)
   await window.locator('#sidebar [data-nav="agenda"]').click()
-  const message = window.locator('#reveal .reveal-message')
-  await expect(message).toBeVisible()
-  await expect.poll(() => message.count(), { timeout: 6000 }).toBe(0)
+  const agendaReveal = window.locator('#reveal')
+  await expect(agendaReveal).toHaveAttribute('data-reveal-context', 'agenda')
+  await expect(agendaReveal.locator('.reveal-command')).toHaveCount(3)
+
+  await window.keyboard.press('Escape')
+  await expect(agendaReveal).toHaveAttribute('data-reveal-context', 'outline')
 
   await app.close()
 })
