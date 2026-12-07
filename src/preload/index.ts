@@ -2,17 +2,29 @@ import { contextBridge, ipcRenderer } from 'electron'
 import {
   IPC,
   parseBootstrapState,
+  parseCreateDocumentResult,
   parseDocumentSaved,
   parseDocumentSnapshot,
+  parseDocumentSummaries,
   parseDocumentWriteResult,
   parseLaunchState,
+  parseRenameDocumentResult,
+  parseSearchRecords,
+  parseSwitcherRecords,
+  parseUiPrefs,
   type BootstrapState,
+  type CreateDocumentResult,
   type DocumentSaved,
   type DocumentSnapshot,
   type DocumentStamp,
+  type DocumentSummary,
   type DocumentWriteResult,
   type LaunchState,
-  type OrgxApi
+  type OrgxApi,
+  type RenameDocumentResult,
+  type SearchRecord,
+  type SwitcherRecord,
+  type UiPrefs
 } from '../shared/api'
 
 const api: OrgxApi = {
@@ -47,7 +59,23 @@ const api: OrgxApi = {
   },
   flushUndo: (documentPath: string, snapshot: unknown): void => {
     ipcRenderer.sendSync(IPC.undoSave, documentPath, snapshot)
-  }
+  },
+  listDocuments: async (): Promise<DocumentSummary[]> =>
+    parseDocumentSummaries(await ipcRenderer.invoke(IPC.listDocuments)),
+  switcherItems: async (): Promise<SwitcherRecord[]> =>
+    parseSwitcherRecords(await ipcRenderer.invoke(IPC.switcher)),
+  search: async (query: string): Promise<SearchRecord[]> =>
+    parseSearchRecords(await ipcRenderer.invoke(IPC.search, query)),
+  createDocument: async (title: string, text: string): Promise<CreateDocumentResult> =>
+    parseCreateDocumentResult(await ipcRenderer.invoke(IPC.create, title, text)),
+  renameDocument: async (
+    documentPath: string,
+    title: string
+  ): Promise<RenameDocumentResult> =>
+    parseRenameDocumentResult(await ipcRenderer.invoke(IPC.rename, documentPath, title)),
+  readPrefs: async (): Promise<UiPrefs> => parseUiPrefs(await ipcRenderer.invoke(IPC.prefsRead)),
+  writePrefs: async (prefs: UiPrefs): Promise<UiPrefs> =>
+    parseUiPrefs(await ipcRenderer.invoke(IPC.prefsWrite, prefs))
 }
 
 contextBridge.exposeInMainWorld('orgx', api)

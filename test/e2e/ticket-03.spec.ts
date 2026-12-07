@@ -200,8 +200,10 @@ test('the reveal line exists before the app is ready and cannot be dismissed', a
 
   const reveal = window.locator('#reveal')
   await expect(reveal).toBeVisible()
-  await expect(reveal).toContainText('Fold')
-  await expect(reveal).toContainText('Unfold')
+  await expect(reveal).toContainText('Switch')
+  await expect(reveal).toContainText('Search')
+  await expect(reveal).toContainText('New')
+  await expect(reveal).toContainText('Sidebar')
   await expect(reveal).toHaveAttribute('data-reveal-context', 'outline')
 
   await window.keyboard.press('Escape')
@@ -210,7 +212,7 @@ test('the reveal line exists before the app is ready and cannot be dismissed', a
   await app.close()
 })
 
-test('renders at 16 px on a 1.5 line height with a 55–80 character measure', async () => {
+test('renders at 16 px on a 1.6 line height with a 55–80 character measure', async () => {
   const box = harness()
   boxes.push(box)
 
@@ -239,7 +241,7 @@ test('renders at 16 px on a 1.5 line height with a 55–80 character measure', a
   })
 
   expect(metrics.fontSize).toBe('16px')
-  expect(metrics.lineHeight).toBe('24px')
+  expect(metrics.lineHeight).toBe('25.6px')
   expect(metrics.measure).toBe('68ch')
   expect(metrics.characters).toBeGreaterThanOrEqual(55)
   expect(metrics.characters).toBeLessThanOrEqual(80)

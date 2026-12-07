@@ -1,39 +1,38 @@
-import type { BootstrapState, OrgxApi } from '../../shared/api'
+import type { BootstrapState, OrgxApi, UiPrefs } from '../../shared/api'
 import { SaveBanner } from './banner'
 import { REVEAL_CONTEXTS } from './commands'
 import { createOutlineEditor } from './editor'
+import { createNavigator, type Navigator } from './navigation'
+import { OverlayHost } from './overlay'
 import { RevealLine } from './reveal'
-import { createSaveController, type SaveController } from './save-controller'
-import { createUndoPersistence, type UndoPersistence } from './undo-persistence'
+import { createSearchConfig } from './search'
+import { Sidebar } from './sidebar'
+import { createSwitcherConfig } from './switcher'
+import { InlineTitle } from './title'
 import './style.css'
 
-const editorElement = document.querySelector('#editor')
-const noticeElement = document.querySelector('#notice')
-const revealElement = document.querySelector('#reveal')
-const bannerElement = document.querySelector('#banner')
-const rootElement = document.querySelector('#app')
-
-if (!(editorElement instanceof HTMLDivElement)) {
-  throw new Error('shell markup is missing: #editor must be a div')
-}
-if (!(noticeElement instanceof HTMLDivElement)) {
-  throw new Error('shell markup is missing: #notice')
-}
-if (!(revealElement instanceof HTMLDivElement)) {
-  throw new Error('shell markup is missing: #reveal')
-}
-if (!(bannerElement instanceof HTMLDivElement)) {
-  throw new Error('shell markup is missing: #banner')
-}
-if (!(rootElement instanceof HTMLDivElement)) {
-  throw new Error('shell markup is missing: #app')
+function element<T extends HTMLElement>(selector: string, constructor: new () => T): T {
+  const found = document.querySelector(selector)
+  if (!(found instanceof constructor)) {
+    throw new Error(`shell markup is missing: ${selector}`)
+  }
+  return found
 }
 
-const editorParent = editorElement
-const notice = noticeElement
-const bannerParent = bannerElement
-const reveal = new RevealLine(revealElement, REVEAL_CONTEXTS, 'outline')
-const root = rootElement
+const editorElement = element('#editor', HTMLDivElement)
+const noticeElement = element('#notice', HTMLDivElement)
+const revealElement = element('#reveal', HTMLDivElement)
+const bannerElement = element('#banner', HTMLDivElement)
+const rootElement = element('#app', HTMLDivElement)
+const sidebarElement = element('#sidebar', HTMLElement)
+const sidebarListElement = element('#sidebar-documents', HTMLElement)
+const sidebarToggleElement = element('#sidebar-toggle', HTMLButtonElement)
+const backButton = element('#back', HTMLButtonElement)
+const titleElement = element('#doc-title', HTMLElement)
+const titleErrorElement = element('#doc-title-error', HTMLElement)
+
+const isMac = navigator.userAgent.includes('Mac')
+const defaultPrefs: UiPrefs = { sidebarCollapsed: true, recentDocuments: [] }
 
 /** The preload bridge is the only way out of the renderer; refuse to run without it. */
 function bridge(): OrgxApi {
@@ -42,84 +41,163 @@ function bridge(): OrgxApi {
   return api
 }
 
+/** Esc belongs to an inline input while one is open, not to the back stack. */
+function isInlineInput(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    target.closest('#doc-title, .deadline-input, input, textarea') !== null
+  )
+}
+
 async function start(): Promise<void> {
   const api = bridge()
   const launch = await api.launch()
 
   if (launch.notice !== null) {
-    notice.textContent = launch.notice
-    notice.hidden = false
+    noticeElement.textContent = launch.notice
+    noticeElement.hidden = false
   }
 
-  const state: BootstrapState = await api.bootstrap()
+  const [state, prefs] = await Promise.all([
+    api.bootstrap(),
+    api.readPrefs().catch((): UiPrefs => defaultPrefs)
+  ])
 
-  let restoredUndo: unknown = null
-  try {
-    restoredUndo = await api.loadUndo(state.documentPath)
-  } catch {
-    // A corrupt undo file is not a reason to fail to start. The document is
-    // still the source of truth; the next edit writes a fresh undo snapshot.
-    restoredUndo = null
-  }
+  const restoredUndo: unknown = await api.loadUndo(state.documentPath).catch(() => null)
 
-  let undo: UndoPersistence | null = null
-  let save: SaveController | null = null
+  const reveal = new RevealLine(revealElement, REVEAL_CONTEXTS, 'outline')
+  const overlay = new OverlayHost()
 
-  // An external reload rewrites the buffer but is not an edit: it must not
-  // mark the Document dirty or add a step to undo.
-  let applyingReload = false
+  let navigator: Navigator | null = null
 
-  const banner = new SaveBanner(bannerParent, {
-    onReload: () => void save?.reloadFromDisk(),
-    onSaveCopy: () => void save?.saveAsCopy()
+  const banner = new SaveBanner(bannerElement, {
+    onReload: () => void navigator?.reloadFromDisk(),
+    onSaveCopy: () => void navigator?.saveAsCopy()
+  })
+
+  const sidebar = new Sidebar(sidebarElement, sidebarListElement, sidebarToggleElement, {
+    onOpen: (documentPath) => void navigator?.navigate(documentPath),
+    onToday: () => void navigator?.openToday(),
+    onAgenda: () => reveal.flash('Agenda is not in this cut yet.'),
+    onToggle: (collapsed) => navigator?.setSidebarCollapsed(collapsed)
+  })
+  sidebar.initialize(prefs.sidebarCollapsed)
+
+  const title = new InlineTitle(titleElement, titleErrorElement, {
+    onCommit: (value) =>
+      navigator === null ? Promise.resolve('refused' as const) : navigator.commitTitle(value),
+    onCancel: () => void navigator?.back(),
+    onDailyAttempt: () =>
+      reveal.flash("Daily Document titles are their dates and can't be renamed.")
   })
 
   const editor = createOutlineEditor({
-    parent: editorParent,
+    parent: editorElement,
     doc: state.text,
     history: restoredUndo,
-    onDocChange: () => {
-      if (applyingReload) return
-      save?.touch()
-      undo?.touch()
-    },
+    onDocChange: () => navigator?.noteEdit(),
     onNotice: (message) => {
       if (message === null) reveal.clear()
       else reveal.flash(message)
     }
   })
 
-  save = createSaveController({
+  navigator = createNavigator({
     api,
-    documentPath: state.documentPath,
-    initialStamp: state.stamp,
-    getText: editor.text,
-    onState: (saveState) => reveal.setSaveState(saveState),
-    onConflict: (conflict) => {
-      if (conflict === null) banner.hide()
-      else banner.show(conflict.disk.exists ? 'File changed on disk' : 'File removed on disk')
-    },
-    onReload: (text) => {
-      applyingReload = true
-      editor.replaceDoc(text)
-      applyingReload = false
-    },
-    onSavedCopy: (savedPath) => {
-      const name = savedPath.split(/[/\\]/).pop() ?? savedPath
-      reveal.flash(`Saved as ${name}`)
-      undo = createUndoPersistence(api, savedPath, editor.snapshot)
+    editor,
+    reveal,
+    banner,
+    title,
+    sidebar,
+    initialPrefs: prefs,
+    onBackAvailability: (canGoBack) => {
+      backButton.hidden = !canGoBack
     }
   })
 
-  undo = createUndoPersistence(api, state.documentPath, editor.snapshot)
+  const currentNavigator = navigator
 
-  window.addEventListener('blur', () => save?.flush())
-  window.addEventListener('focus', () => void save?.checkExternal())
-
-  const flushBeforeWindowGoes = (): void => {
-    save?.flushSync()
-    undo?.flush()
+  function openSwitcher(): void {
+    const items = api.switcherItems()
+    overlay.open({
+      ...createSwitcherConfig({
+        loadItems: () => items,
+        documents: () => currentNavigator.documents(),
+        recentDocuments: () => currentNavigator.recentDocuments(),
+        currentDocumentPath: () => currentNavigator.currentDocumentPath(),
+        openDocument: (documentPath) => void currentNavigator.navigate(documentPath),
+        openItem: (item) => void currentNavigator.openItem(item),
+        createDocument: (query) => void currentNavigator.createAndOpen(query),
+        openToday: () => void currentNavigator.openToday(),
+        newDocument: () => void currentNavigator.createDraft(),
+        openSearch: () => openSearch(),
+        toggleSidebar: () => currentNavigator.toggleSidebar()
+      }),
+      onClose: () => editor.focus()
+    })
   }
+
+  function openSearch(): void {
+    overlay.open({
+      ...createSearchConfig({
+        search: (query) => api.search(query),
+        openResult: (result) => void currentNavigator.openResult(result),
+        createDocument: (query) => void currentNavigator.createAndOpen(query)
+      }),
+      onClose: () => editor.focus()
+    })
+  }
+
+  window.addEventListener('keydown', (event) => {
+    if (overlay.isOpen()) return
+
+    const mod = isMac ? event.metaKey : event.ctrlKey
+
+    if (mod && !event.altKey && event.key.toLowerCase() === 'k') {
+      event.preventDefault()
+      openSwitcher()
+      return
+    }
+
+    if (mod && !event.altKey && event.key.toLowerCase() === 'f') {
+      event.preventDefault()
+      openSearch()
+      return
+    }
+
+    if (mod && event.shiftKey && event.key.toLowerCase() === 'n') {
+      event.preventDefault()
+      void currentNavigator.createDraft()
+      return
+    }
+
+    if (mod && !event.shiftKey && event.key === '\\') {
+      event.preventDefault()
+      currentNavigator.toggleSidebar()
+      return
+    }
+
+    if (mod && event.key === '[') {
+      event.preventDefault()
+      void currentNavigator.back()
+      return
+    }
+
+    if (event.key === 'Escape') {
+      if (isInlineInput(event.target)) return
+      event.preventDefault()
+      void currentNavigator.back()
+    }
+  })
+
+  backButton.addEventListener('click', () => void currentNavigator.back())
+
+  await currentNavigator.initial(state)
+
+  window.addEventListener('blur', () => currentNavigator.flush())
+  window.addEventListener('focus', () => void currentNavigator.checkExternal())
+
+  const flushBeforeWindowGoes = (): void => currentNavigator.flushSync()
   window.addEventListener('pagehide', flushBeforeWindowGoes)
   window.addEventListener('beforeunload', flushBeforeWindowGoes)
 
@@ -127,12 +205,12 @@ async function start(): Promise<void> {
   reveal.setSaveState({ kind: 'idle' })
   editor.start()
 
-  root.dataset.ready = 'true'
+  rootElement.dataset.ready = 'true'
   api.editable()
 }
 
 start().catch((error: unknown) => {
   const detail = error instanceof Error ? error.message : String(error)
-  notice.textContent = `orgx could not start: ${detail}`
-  notice.hidden = false
+  noticeElement.textContent = `orgx could not start: ${detail}`
+  noticeElement.hidden = false
 })

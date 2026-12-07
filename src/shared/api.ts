@@ -45,6 +45,63 @@ export interface BootstrapState {
   stamp: DocumentStamp
 }
 
+/** A Document as the sidebar and switcher list it. */
+export interface DocumentSummary {
+  documentPath: string
+  title: string
+  isDaily: boolean
+  mtimeMs: number
+}
+
+export type SwitcherKind = 'document' | 'node'
+export type NodeStateValue = 'TODO' | 'DONE'
+
+/** One row the `⌘K` switcher can open: a Document or a Node heading. */
+export interface SwitcherRecord {
+  kind: SwitcherKind
+  documentPath: string
+  title: string
+  headingPath: string
+  level: number | null
+  state: NodeStateValue | null
+  deadline: string | null
+  line: number
+  offset: number
+  isDaily: boolean
+}
+
+/** One full-text search result, already reduced to what the overlay shows. */
+export interface SearchRecord {
+  documentPath: string
+  title: string
+  headingPath: string
+  line: number
+  offset: number
+  snippet: string
+  matchStart: number
+  matchLength: number
+}
+
+export interface CreateDocumentResult {
+  kind: 'created' | 'existing'
+  documentPath: string
+  title: string
+  stamp: DocumentStamp
+}
+
+export type RenameRefusalReason = 'collision' | 'daily' | 'invalid' | 'missing'
+
+export type RenameDocumentResult =
+  | { kind: 'renamed'; documentPath: string; title: string; stamp: DocumentStamp }
+  | { kind: 'refused'; reason: RenameRefusalReason }
+
+/** The light UI state that belongs to the app, never to the Workspace. */
+export interface UiPrefs {
+  sidebarCollapsed: boolean
+  /** Absolute Document paths, newest first. */
+  recentDocuments: string[]
+}
+
 export interface OrgxApi {
   launch(): Promise<LaunchState>
   bootstrap(): Promise<BootstrapState>
@@ -66,6 +123,18 @@ export interface OrgxApi {
   saveUndo(documentPath: string, snapshot: unknown): void
   /** Store a Document's undo snapshot before the window goes away. */
   flushUndo(documentPath: string, snapshot: unknown): void
+  /** Every Document at the Workspace root, naturally sorted. */
+  listDocuments(): Promise<DocumentSummary[]>
+  /** Every Document and Node heading the `⌘K` switcher can reach. */
+  switcherItems(): Promise<SwitcherRecord[]>
+  /** Full-text search over the disposable Workspace Index. */
+  search(query: string): Promise<SearchRecord[]>
+  /** Create `<title>.md`, never overwriting an existing Document. */
+  createDocument(title: string, text: string): Promise<CreateDocumentResult>
+  /** Rename a Document with one filesystem rename. */
+  renameDocument(documentPath: string, title: string): Promise<RenameDocumentResult>
+  readPrefs(): Promise<UiPrefs>
+  writePrefs(prefs: UiPrefs): Promise<UiPrefs>
 }
 
 /** Read a stamp out of an untrusted value, naming the field that drifted. */
@@ -172,6 +241,149 @@ export function parseBootstrapState(input: unknown): BootstrapState {
   return { documentPath, text, exists, stamp: parseDocumentStamp(input.stamp) }
 }
 
+function parseArray(input: unknown, label: string): unknown[] {
+  if (!Array.isArray(input)) throw new Error(`${label}: expected an array`)
+  return input
+}
+
+function requireString(input: Record<string, unknown>, field: string, label: string): string {
+  const value = input[field]
+  if (typeof value !== 'string') throw new Error(`${label}: ${field} must be a string`)
+  return value
+}
+
+function requireFinite(input: Record<string, unknown>, field: string, label: string): number {
+  const value = input[field]
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new Error(`${label}: ${field} must be a finite number`)
+  }
+  return value
+}
+
+function optionalNodeState(input: unknown, label: string): NodeStateValue | null {
+  if (input === null) return null
+  if (input === 'TODO' || input === 'DONE') return input
+  throw new Error(`${label}: state must be TODO, DONE or null`)
+}
+
+export function parseDocumentSummaries(input: unknown): DocumentSummary[] {
+  return parseArray(input, 'documents').map((entry) => {
+    if (!isRecord(entry)) throw new Error('documents: each entry must be an object')
+    const isDaily = entry.isDaily
+    if (typeof isDaily !== 'boolean') throw new Error('documents: isDaily must be a boolean')
+    return {
+      documentPath: requireString(entry, 'documentPath', 'documents'),
+      title: requireString(entry, 'title', 'documents'),
+      isDaily,
+      mtimeMs: requireFinite(entry, 'mtimeMs', 'documents')
+    }
+  })
+}
+
+export function parseSwitcherRecords(input: unknown): SwitcherRecord[] {
+  return parseArray(input, 'switcher').map((entry) => {
+    if (!isRecord(entry)) throw new Error('switcher: each entry must be an object')
+    const kind = entry.kind
+    if (kind !== 'document' && kind !== 'node') {
+      throw new Error('switcher: kind must be "document" or "node"')
+    }
+    const level = entry.level
+    if (level !== null && (typeof level !== 'number' || !Number.isFinite(level))) {
+      throw new Error('switcher: level must be a number or null')
+    }
+    const deadline = entry.deadline
+    if (deadline !== null && typeof deadline !== 'string') {
+      throw new Error('switcher: deadline must be a string or null')
+    }
+    const isDaily = entry.isDaily
+    if (typeof isDaily !== 'boolean') throw new Error('switcher: isDaily must be a boolean')
+
+    return {
+      kind,
+      documentPath: requireString(entry, 'documentPath', 'switcher'),
+      title: requireString(entry, 'title', 'switcher'),
+      headingPath: requireString(entry, 'headingPath', 'switcher'),
+      level,
+      state: optionalNodeState(entry.state, 'switcher'),
+      deadline,
+      line: requireFinite(entry, 'line', 'switcher'),
+      offset: requireFinite(entry, 'offset', 'switcher'),
+      isDaily
+    }
+  })
+}
+
+export function parseSearchRecords(input: unknown): SearchRecord[] {
+  return parseArray(input, 'search').map((entry) => {
+    if (!isRecord(entry)) throw new Error('search: each entry must be an object')
+    return {
+      documentPath: requireString(entry, 'documentPath', 'search'),
+      title: requireString(entry, 'title', 'search'),
+      headingPath: requireString(entry, 'headingPath', 'search'),
+      line: requireFinite(entry, 'line', 'search'),
+      offset: requireFinite(entry, 'offset', 'search'),
+      snippet: requireString(entry, 'snippet', 'search'),
+      matchStart: requireFinite(entry, 'matchStart', 'search'),
+      matchLength: requireFinite(entry, 'matchLength', 'search')
+    }
+  })
+}
+
+export function parseCreateDocumentResult(input: unknown): CreateDocumentResult {
+  if (!isRecord(input)) throw new Error('create: expected an object')
+  const kind = input.kind
+  if (kind !== 'created' && kind !== 'existing') {
+    throw new Error('create: kind must be "created" or "existing"')
+  }
+  return {
+    kind,
+    documentPath: requireString(input, 'documentPath', 'create'),
+    title: requireString(input, 'title', 'create'),
+    stamp: parseDocumentStamp(input.stamp)
+  }
+}
+
+const REFUSAL_REASONS: readonly RenameRefusalReason[] = [
+  'collision',
+  'daily',
+  'invalid',
+  'missing'
+]
+
+export function parseRenameDocumentResult(input: unknown): RenameDocumentResult {
+  if (!isRecord(input)) throw new Error('rename: expected an object')
+
+  if (input.kind === 'refused') {
+    const reason = input.reason
+    if (!REFUSAL_REASONS.some((candidate) => candidate === reason)) {
+      throw new Error('rename: unknown refusal reason')
+    }
+    return { kind: 'refused', reason: reason as RenameRefusalReason }
+  }
+
+  if (input.kind !== 'renamed') throw new Error('rename: kind must be "renamed" or "refused"')
+
+  return {
+    kind: 'renamed',
+    documentPath: requireString(input, 'documentPath', 'rename'),
+    title: requireString(input, 'title', 'rename'),
+    stamp: parseDocumentStamp(input.stamp)
+  }
+}
+
+export function parseUiPrefs(input: unknown): UiPrefs {
+  if (!isRecord(input)) throw new Error('prefs: expected an object')
+  if (typeof input.sidebarCollapsed !== 'boolean') {
+    throw new Error('prefs: sidebarCollapsed must be a boolean')
+  }
+  const recentDocuments = parseArray(input.recentDocuments, 'prefs').map((entry) => {
+    if (typeof entry !== 'string') throw new Error('prefs: recentDocuments must be strings')
+    return entry
+  })
+
+  return { sidebarCollapsed: input.sidebarCollapsed, recentDocuments }
+}
+
 /** One place for the channel names, so main and preload cannot drift. */
 export const IPC = {
   launch: 'app:launch',
@@ -182,5 +394,12 @@ export const IPC = {
   flushWrite: 'doc:flush-write',
   editable: 'renderer:editable',
   undoLoad: 'undo:load',
-  undoSave: 'undo:save'
+  undoSave: 'undo:save',
+  listDocuments: 'doc:list',
+  switcher: 'nav:switcher',
+  search: 'nav:search',
+  create: 'doc:create',
+  rename: 'doc:rename',
+  prefsRead: 'prefs:read',
+  prefsWrite: 'prefs:write'
 } as const

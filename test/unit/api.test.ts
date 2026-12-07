@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import {
   parseBootstrapState,
+  parseCreateDocumentResult,
   parseDocumentSnapshot,
+  parseDocumentSummaries,
   parseDocumentWriteResult,
-  parseLaunchState
+  parseLaunchState,
+  parseRenameDocumentResult,
+  parseSearchRecords,
+  parseSwitcherRecords,
+  parseUiPrefs
 } from '../../src/shared/api'
 
 describe('parseLaunchState', () => {
@@ -79,5 +85,78 @@ describe('document stamps across IPC', () => {
     expect(() => parseDocumentSnapshot({ ...snapshot, mtimeMs: 'now' })).toThrow(/mtimeMs/)
     expect(() => parseDocumentSnapshot({ ...snapshot, hash: 7 })).toThrow(/hash/)
     expect(() => parseDocumentWriteResult({ kind: 'other' })).toThrow(/kind/)
+  })
+})
+
+describe('navigation payloads across IPC', () => {
+  const stamp = { exists: true, mtimeMs: 1, hash: 'abc' }
+
+  it('parses Document summaries', () => {
+    const summaries = [{ documentPath: '/ws/a.md', title: 'a', isDaily: false, mtimeMs: 2 }]
+    expect(parseDocumentSummaries(summaries)).toEqual(summaries)
+    expect(() => parseDocumentSummaries([{ ...summaries[0], isDaily: 'no' }])).toThrow(/isDaily/)
+  })
+
+  it('parses switcher rows and rejects an unknown kind', () => {
+    const row = {
+      kind: 'node',
+      documentPath: '/ws/a.md',
+      title: 'Child',
+      headingPath: 'Parent',
+      level: 2,
+      state: 'TODO',
+      deadline: '2026-12-01',
+      line: 1,
+      offset: 10,
+      isDaily: false
+    }
+    expect(parseSwitcherRecords([row])).toEqual([row])
+    expect(() => parseSwitcherRecords([{ ...row, kind: 'tag' }])).toThrow(/kind/)
+    expect(() => parseSwitcherRecords([{ ...row, state: 'DOING' }])).toThrow(/state/)
+  })
+
+  it('parses search hits with their snippet positions', () => {
+    const hit = {
+      documentPath: '/ws/a.md',
+      title: 'a',
+      headingPath: 'Parent',
+      line: 2,
+      offset: 20,
+      snippet: 'Porkbun invoice',
+      matchStart: 0,
+      matchLength: 7
+    }
+    expect(parseSearchRecords([hit])).toEqual([hit])
+    expect(() => parseSearchRecords([{ ...hit, matchStart: 'x' }])).toThrow(/matchStart/)
+  })
+
+  it('parses create and rename results, including refusals', () => {
+    const created = {
+      kind: 'created',
+      documentPath: '/ws/Plan.md',
+      title: 'Plan',
+      stamp
+    }
+    expect(parseCreateDocumentResult(created)).toEqual(created)
+    expect(() => parseCreateDocumentResult({ ...created, kind: 'other' })).toThrow(/kind/)
+
+    expect(
+      parseRenameDocumentResult({ kind: 'renamed', documentPath: '/ws/New.md', title: 'New', stamp })
+    ).toMatchObject({ kind: 'renamed', title: 'New' })
+    expect(parseRenameDocumentResult({ kind: 'refused', reason: 'collision' })).toEqual({
+      kind: 'refused',
+      reason: 'collision'
+    })
+    expect(() => parseRenameDocumentResult({ kind: 'refused', reason: 'bored' })).toThrow(/reason/)
+  })
+
+  it('parses prefs and refuses a malformed recents list', () => {
+    expect(parseUiPrefs({ sidebarCollapsed: false, recentDocuments: ['/ws/a.md'] })).toEqual({
+      sidebarCollapsed: false,
+      recentDocuments: ['/ws/a.md']
+    })
+    expect(() =>
+      parseUiPrefs({ sidebarCollapsed: true, recentDocuments: ['/ws/a.md', 2] })
+    ).toThrow(/recentDocuments/)
   })
 })
