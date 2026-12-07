@@ -14,6 +14,9 @@ export type RevealContexts = Readonly<Record<string, readonly RevealCommand[]>>
 /** The attribute an overlay puts on its root to claim the reveal line. */
 export const REVEAL_ZONE_ATTRIBUTE = 'data-reveal-zone'
 
+/** Overlay contexts that hand the line back when focus leaves their root. */
+const TRANSIENT_CONTEXTS: ReadonlySet<string> = new Set(['overlay', 'capture'])
+
 /** The zone the focused element belongs to, if any. */
 export function revealZoneOf(target: EventTarget | null): string | null {
   if (!(target instanceof Element)) return null
@@ -75,7 +78,7 @@ export class RevealLine {
     // Leaving an overlay for chrome without its own context hands the line
     // back to the editor's hints instead of stranding overlay keys there.
     const context = this.element.dataset.revealContext
-    if (context === 'overlay' || context === 'capture') this.show(this.fallback)
+    if (context !== undefined && TRANSIENT_CONTEXTS.has(context)) this.show(this.fallback)
   }
 
   private readonly handleKeyDown = (): void => {

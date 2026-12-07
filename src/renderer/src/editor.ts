@@ -348,7 +348,7 @@ export function createOutlineEditor(options: OutlineEditorOptions): OutlineEdito
         // CodeMirror measures after a transaction; restore one frame later so
         // its own scroll-into-view cannot win the race.
         requestAnimationFrame(() => {
-          view.scrollDOM.scrollTop = scrollTop
+          if (view.dom.isConnected) view.scrollDOM.scrollTop = scrollTop
         })
       }
     },

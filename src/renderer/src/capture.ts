@@ -19,6 +19,12 @@ export interface CaptureParse {
   badge: string | null
 }
 
+const MONTH_WORDS =
+  'january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|oct|nov|dec'
+
+const WEEKDAY_WORDS =
+  'sunday|monday|tuesday|wednesday|thursday|friday|saturday|sun|mon|tue|wed|thu|fri|sat'
+
 /**
  * The phrases the deadline parser already understands, matched as whole words
  * inside a longer capture line. A match that the parser rejects (`dec 99`,
@@ -26,9 +32,9 @@ export interface CaptureParse {
  */
 const DATE_PHRASES: readonly RegExp[] = [
   /\b\d{4}-\d{2}-\d{2}\b/,
-  /\b(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|oct|nov|dec)\.?[ \t]+\d{1,2}(?:st|nd|rd|th)?\b/,
+  new RegExp(`\\b(?:${MONTH_WORDS})\\.?[ \\t]+\\d{1,2}(?:st|nd|rd|th)?\\b`),
   /\btomorrow\b/,
-  /\bnext[ \t]+(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday|sun|mon|tue|wed|thu|fri|sat)\b/
+  new RegExp(`\\bnext[ \\t]+(?:${WEEKDAY_WORDS})\\b`)
 ]
 
 interface DatePhrase {

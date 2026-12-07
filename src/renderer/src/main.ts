@@ -212,7 +212,13 @@ async function start(): Promise<void> {
 
     // Capture works from the editor, chrome, the Agenda and any open overlay.
     // Shift keeps the long-standing `⌘⇧N` for a brand-new Document.
-    if (mod && !event.shiftKey && !event.altKey && (key === 'n' || event.code === 'KeyN')) {
+    if (
+      mod &&
+      !event.shiftKey &&
+      !event.altKey &&
+      !event.repeat &&
+      (key === 'n' || event.code === 'KeyN')
+    ) {
       event.preventDefault()
       openCapture()
       return
