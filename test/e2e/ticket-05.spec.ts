@@ -56,7 +56,7 @@ async function openDeadline(window: Page): Promise<Locator> {
   return input
 }
 
-test('Ctrl/Cmd+Enter cycles none → TODO → DONE → none without moving the caret', async () => {
+test('Ctrl/Cmd+Enter toggles none → TODO → DONE → TODO without moving the caret', async () => {
   const box = harness()
   boxes.push(box)
   const source = '## Renew the domain\nbody\n'
@@ -75,13 +75,14 @@ test('Ctrl/Cmd+Enter cycles none → TODO → DONE → none without moving the c
   await window.keyboard.press(`${mod}+Enter`)
   await expect.poll(() => file(box)).toBe('## DONE Renew the domain!\nbody\n')
 
+  // DONE never drops back to a stateless heading; it reopens as TODO.
   await window.keyboard.press(`${mod}+Enter`)
-  await expect.poll(() => file(box)).toBe('## Renew the domain!\nbody\n')
+  await expect.poll(() => file(box)).toBe('## TODO Renew the domain!\nbody\n')
 
   await app.close()
 })
 
-test('a State cycle is one undo step', async () => {
+test('a State toggle is one undo step', async () => {
   const box = harness()
   boxes.push(box)
   const source = '## Renew\nbody\n'
@@ -118,6 +119,59 @@ test('clicking the State badge toggles TODO ↔ DONE cleanly as one undo step', 
 
   await window.keyboard.press(`${mod}+z`)
   await expect.poll(() => file(box)).toBe('## DONE Renew\nbody\n')
+
+  await app.close()
+})
+
+test('a DONE heading is muted with a subtle strikethrough on the title only', async () => {
+  const box = harness()
+  boxes.push(box)
+  const source = '## DONE Renew\ndeadline:: 2026-12-01\nbody\n'
+
+  const { app, window } = await start(box, source)
+
+  const line = window.locator('#editor .cm-outline-heading.cm-outline-done')
+  await expect(line).toBeVisible()
+  await expect(window.locator('#editor .state-badge[data-state="DONE"]')).toBeVisible()
+  await expect(window.locator('#editor .deadline-chip')).toBeVisible()
+
+  const styles = await line.evaluate((element) => {
+    const probe = document.createElement('span')
+    probe.style.color = 'var(--ink-muted)'
+    document.body.append(probe)
+    const muted = getComputedStyle(probe).color
+    probe.remove()
+
+    const decoration = (selector: string): string | null => {
+      const node = element.querySelector(selector)
+      return node === null ? null : getComputedStyle(node).textDecorationLine
+    }
+
+    return {
+      color: getComputedStyle(element).color,
+      muted,
+      lineDecoration: getComputedStyle(element).textDecorationLine,
+      title: decoration('.cm-outline-done-title'),
+      hashes: decoration('.cm-outline-hashes'),
+      badge: decoration('.state-badge'),
+      chip: decoration('.deadline-chip')
+    }
+  })
+
+  expect(styles.color).toBe(styles.muted)
+  // Strike sits strictly on the title span, never on the whole line box.
+  expect(styles.lineDecoration).toBe('none')
+  expect(styles.title).toContain('line-through')
+  expect(styles.hashes).not.toContain('line-through')
+  expect(styles.badge).not.toContain('line-through')
+  expect(styles.chip).not.toContain('line-through')
+
+  // On the caret line, the raw DONE keyword token also stays un-struck.
+  await clickHeading(window, '## DONE Renew')
+  const rawTokenDecoration = await line
+    .locator('.cm-state-token.cm-state-done')
+    .evaluate((el) => getComputedStyle(el).textDecorationLine)
+  expect(rawTokenDecoration).not.toContain('line-through')
 
   await app.close()
 })
@@ -164,6 +218,36 @@ test('Ctrl/Cmd+D sets, edits and clears a deadline in place (and adds TODO to a 
   await app.close()
 })
 
+test('Ctrl/Cmd+D on an existing stateless deadline adds TODO in the same undo step', async () => {
+  const box = harness()
+  boxes.push(box)
+  const source = '## Task\ndeadline:: 2026-12-01\nbody\n'
+
+  const { app, window } = await start(box, source)
+
+  // Pressing Enter without changing the date still promotes the Node to TODO.
+  await clickHeading(window, '## Task')
+  const unchanged = await openDeadline(window)
+  await expect(unchanged).toHaveValue('2026-12-01')
+  await unchanged.press('Enter')
+  await expect.poll(() => file(box)).toBe('## TODO Task\ndeadline:: 2026-12-01\nbody\n')
+
+  await window.keyboard.press(`${mod}+z`)
+  await expect.poll(() => file(box)).toBe(source)
+
+  // Changing the date promotes in the same single undo step too.
+  await clickHeading(window, '## Task')
+  const edited = await openDeadline(window)
+  await edited.fill('2026-12-09')
+  await edited.press('Enter')
+  await expect.poll(() => file(box)).toBe('## TODO Task\ndeadline:: 2026-12-09\nbody\n')
+
+  await window.keyboard.press(`${mod}+z`)
+  await expect.poll(() => file(box)).toBe(source)
+
+  await app.close()
+})
+
 test('clicking a deadline chip opens the inline input and edits the date', async () => {
   const box = harness()
   boxes.push(box)
@@ -188,7 +272,9 @@ test('clicking a deadline chip opens the inline input and edits the date', async
 
   const expected = parseDeadlineInput('next friday')
   if (expected === null) throw new Error('the test date should parse')
-  await expect.poll(() => file(box)).toBe(`## Task\ndeadline:: ${expected}\nbody\n`)
+  await expect
+    .poll(() => file(box))
+    .toBe(`## TODO Task\ndeadline:: ${expected}\nbody\n`)
 
   await app.close()
 })
@@ -240,7 +326,7 @@ test('an unparseable deadline stays raw, never a chip, and byte-identical', asyn
   await window.keyboard.press(`${mod}+Enter`)
   await expect.poll(() => file(box)).toBe('## DONE Renew\ndeadline:: someday\nbody\n')
 
-  // A State cycle leaves the unreadable deadline exactly as written.
+  // A State toggle leaves the unreadable deadline exactly as written.
   await expect(window.locator('#editor .deadline-chip')).toHaveCount(0)
   await expect(rawDeadlineLine(window)).toBeVisible()
   await expect(window.locator('#editor .cm-deadline-invalid')).toHaveAttribute(

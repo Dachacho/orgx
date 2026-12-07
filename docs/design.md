@@ -169,10 +169,10 @@ backgroundColor: '#141413' // '#fcfbf8' in light
 
 ### State & deadline (#5)
 
-- State badge: mono 11px / 600, 0.02em tracking, `1px 6px` padding, 4px radius, text `--todo`/`--done` on `--todo-tint`/`--done-tint`. Click or `⌘↵` cycles `none → TODO → DONE → none` as one undo step with the caret unmoved. `⌘↵` follows a Link only when the caret is inside `[[ ]]`; otherwise it cycles the State of the Node holding the caret.
+- State badge: mono 11px / 600, 0.02em tracking, `1px 6px` padding, 4px radius, text `--todo`/`--done` on `--todo-tint`/`--done-tint`. Click or `⌘↵` promotes a plain heading to `TODO` and toggles `TODO ↔ DONE` as one undo step with the caret unmoved (removing a State remains plain-text editing). `⌘↵` follows a Link only when the caret is inside `[[ ]]`; otherwise it toggles the State of the Node holding the caret.
 - Off the caret line the badge is a widget; on the caret line the raw keyword is visible and editable. Both occupy identical metrics so nothing shifts.
-- A `DONE` heading's text switches to `--ink-muted`; the badge keeps full `--done`. No opacity on either.
-- Deadline chip: mono 11px, tabular, `1px 6px` padding, 4px radius, `--ink-muted`, 1px `--hairline`. Off-caret: `Dec 1`, or `Dec 1, 2027` outside the current year. Overdue: `Overdue · Dec 1` in `--danger` on `--danger-tint`. A parseable deadline draws the chip inline at the end of the heading line, 8px after the title; the raw `deadline:: 2026-12-01` line stays in the buffer, byte for byte, but is collapsed while the caret is elsewhere. It reappears the moment the caret enters it.
+- A `DONE` heading's text switches to `--ink-muted` with a subtle 1px `--ink-dim` strikethrough on the title text only; the `#` rail, `DONE` badge, and deadline chip stay crisp. No opacity on any of them.
+- Deadline chip: mono 11px, tabular, `1px 6px` padding, 4px radius, `--ink-muted`, 1px `--hairline`. Off-caret: `Dec 1`, or `Dec 1, 2027` outside the current year. Overdue: `Overdue · Dec 1` in `--danger` on `--danger-tint`. Setting or updating a deadline on a plain heading promotes it to `TODO` in the same undo step; `DONE` Tasks stay `DONE`. A parseable deadline draws the chip inline at the end of the heading line, 8px after the title; the raw `deadline:: 2026-12-01` line stays in the buffer, byte for byte, but is collapsed while the caret is elsewhere. It reappears the moment the caret enters it.
 - Clicking the chip or `⌘D` opens a one-line inline date input at the end of the heading line, mono 13px, hairline underline, placeholder `dec 1, tomorrow, next friday`; the raw line stays collapsed while the input is open. `↵` commits; `Esc` cancels; invalid input writes nothing and reports on the Reveal line.
 - `↵` at the end of a heading that owns properties starts the body on a fresh line below the whole property block, so `deadline::` and `id::` stay attached to the heading. A heading without properties, or a caret anywhere else, keeps ordinary Enter.
 - An unparseable deadline (`deadline:: someday`) is never collapsed or turned into a pill: its raw line stays visible with a dotted `--danger` underline (`.cm-deadline-invalid`, `data-parseable="false"`). `⌘D` still opens the input prefilled with the raw value so it can be fixed or cleared.
@@ -201,11 +201,12 @@ One shell for all three:
 ### Agenda (#8)
 
 - Full canvas, centered 68ch column, 48px top padding. Heading `Agenda` in the same 1.75rem Title style. No cards, no calendar grid.
-- Section headers: uppercase, 11px mono, 0.08em tracking, `--ink-muted`, 24px top margin. Order: `OVERDUE`, `TODAY`, `NEXT 7 DAYS`, `UNDATED`, then conditional `NEEDS FIX`. Empty sections and `DONE` Tasks are hidden.
+- Section headers: uppercase, 11px mono, 0.08em tracking, `--ink-muted`, 24px top margin. Order: `OVERDUE`, `TODAY`, `NEXT 7 DAYS`, `UNDATED`, then conditional `NEEDS FIX`. Empty active sections and `DONE` Tasks stay out of the active list.
+- Settled `DONE` drawer: sits below the active listbox, separated by `--hairline`, matching `BACKLINKS N` (`DONE N` with left chevron, collapsed by default, hidden when 0). Expanding reveals settled Tasks (muted with subtle strikethrough); clicking a row jumps to the Node, and clicking the `DONE` badge reopens it to `TODO` in place.
 - Row grid: state badge, deadline (mono 11px tabular), Node heading (14px, 1fr), Document Title (12px `--ink-muted`, right, ellipsis). 32px row height; hover `--hover`; keyboard selection `--active` plus a full 1px `--accent` outline; all instant.
 - Overdue rows add `2d overdue` in `--danger` beside the date, on top of color.
-- Clicking the state badge toggles `DONE` in place. Clicking the row jumps to the Node and pushes Agenda onto the back stack. `↑`/`↓` select, `↵` jumps, `Esc` returns.
-- Empty state is one line: `No dated Tasks. Capture one with ⌘N.` No illustration.
+- Clicking the state badge toggles `TODO ↔ DONE` in place (and promotes stateless dated rows to `TODO`). Clicking the row jumps to the Node and pushes Agenda onto the back stack. `↑`/`↓` select, `↵` jumps, `Esc` returns.
+- Empty state is one line: `No dated Tasks. Capture one with ⌘N.` when no Tasks exist at all, or `No open Tasks.` above the `DONE N` drawer when only settled Tasks remain. No illustration.
 - `NEEDS FIX` lists Nodes with unparseable `deadline::` values, raw value in mono, linking straight to the Node.
 
 ### Save & external-edit banner (#4)
@@ -225,7 +226,7 @@ One shell for all three:
 
 | Action | Timing |
 | --- | --- |
-| Keystroke, caret, fold/unfold, State cycle, deadline commit, palette row selection, Agenda navigation | 0 ms |
+| Keystroke, caret, fold/unfold, State toggle, deadline commit, palette row selection, Agenda navigation | 0 ms |
 | Sidebar toggle, overlay enter, hover, banner appearance | 110 ms `--ease-out` |
 
 - No motion delays input or navigation; no spring, bounce, overshoot, or parallax. Under `prefers-reduced-motion: reduce`, all durations are 0 ms and `scroll-behavior: auto`.

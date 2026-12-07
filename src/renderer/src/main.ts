@@ -1,5 +1,5 @@
 import type { BootstrapState, OrgxApi, UiPrefs } from '../../shared/api'
-import type { AgendaSection } from '../../shared/agenda'
+import type { Agenda } from '../../shared/agenda'
 import { splitDocumentTitle } from '../../shared/filename'
 import { AgendaView } from './agenda'
 import { BacklinksPanel } from './backlinks'
@@ -30,6 +30,7 @@ const bannerElement = element('#banner', HTMLDivElement)
 const docHeaderElement = element('#doc-header', HTMLDivElement)
 const agendaViewElement = element('#agenda-view', HTMLElement)
 const agendaSectionsElement = element('#agenda-sections', HTMLElement)
+const agendaDoneHostElement = element('#agenda-done-host', HTMLElement)
 const rootElement = element('#app', HTMLDivElement)
 const sidebarElement = element('#sidebar', HTMLElement)
 const sidebarListElement = element('#sidebar-documents', HTMLElement)
@@ -95,21 +96,21 @@ async function start(): Promise<void> {
   })
   sidebar.initialize(prefs.sidebarCollapsed)
 
-  const agendaView = new AgendaView(agendaViewElement, agendaSectionsElement, {
+  const agendaView = new AgendaView(agendaViewElement, agendaSectionsElement, agendaDoneHostElement, {
     onJump: (row) => void navigator?.jumpToAgenda(row),
     onToggle: (row) => void navigator?.toggleAgendaState(row),
     onClose: () => void navigator?.closeAgenda()
   })
 
   /** The Agenda replaces the editor canvas; the Title, banner and Backlinks leave with it. */
-  function renderAgenda(sections: readonly AgendaSection[] | null): void {
-    const open = sections !== null
+  function renderAgenda(agenda: Agenda | null): void {
+    const open = agenda !== null
     rootElement.dataset.view = open ? 'agenda' : 'document'
     docHeaderElement.hidden = open
     editorElement.hidden = open
     backlinksElement.hidden = open
-    if (sections === null) agendaView.hide()
-    else agendaView.show(sections)
+    if (agenda === null) agendaView.hide()
+    else agendaView.show(agenda)
   }
 
   const title = new InlineTitle(titleElement, titleErrorElement, {
