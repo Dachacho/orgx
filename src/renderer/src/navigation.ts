@@ -39,6 +39,7 @@ import { createLinkResolver, type LinkTarget } from '../../shared/links'
 import { AGENDA_ENTRY, createBackStack, type BackEntry } from './back-stack'
 import type { BacklinksPanel } from './backlinks'
 import type { SaveBanner } from './banner'
+import { appendCaptureNode } from './capture'
 import type { EditorPosition, OutlineEditor } from './editor'
 import type { RevealLine } from './reveal'
 import { createSaveController, reasonOf, type SaveController } from './save-controller'
@@ -78,6 +79,8 @@ export interface Navigator {
   isAgendaOpen: () => boolean
   /** A switcher/search create offer: `<title>.md`, then open it. */
   createAndOpen: (title: string) => Promise<void>
+  /** `⌘N`: append one capture line to today's Daily Document. */
+  captureToToday: (line: string) => Promise<boolean>
   /** `⌘⇧N`: an untitled draft with the Title focused. */
   createDraft: () => Promise<void>
   /** Commit the Inline Title: rename, or create a draft's file. */
@@ -170,6 +173,11 @@ export function createNavigator(options: NavigatorOptions): Navigator {
   function isTodayPath(documentPath: string): boolean {
     const name = fileName(documentPath)
     return isDailyFilename(name) && titleFromFilename(name) === formatCalendarDay(new Date())
+  }
+
+  /** `YYYY-MM-DD.md` beside the other Documents, created on first write. */
+  function todayDocumentPath(): string {
+    return `${workspaceDir}${formatCalendarDay(new Date())}.md`
   }
 
   function persistPrefs(): void {
@@ -662,6 +670,59 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     }
   }
 
+  async function captureToToday(line: string): Promise<boolean> {
+    if (switching) return false
+    if (workspaceDir === '') return false
+
+    const documentPath = todayDocumentPath()
+
+    /** The Index rescans on read; the visible chrome must catch up now. */
+    async function afterWrite(): Promise<void> {
+      await refreshDocuments()
+      if (agendaOpen) options.onAgenda(await loadAgenda())
+    }
+
+    try {
+      // Today's Document is already on screen: keep its unsaved edits, append
+      // to the live buffer, and let the one save path write the whole thing.
+      if (current.documentPath === documentPath) {
+        if (save === null) return false
+
+        const nextBody = appendCaptureNode(editor.text(), line)
+        if (nextBody === null) return false
+
+        editor.replaceDoc(nextBody)
+
+        const flushed = await save.flushNow()
+        if (!flushed.ok) {
+          reveal.flash(flushed.reason)
+          return false
+        }
+
+        await afterWrite()
+        return true
+      }
+
+      // Today's Document is elsewhere or not written yet: append on disk with
+      // the atomic save path, then let the Index rescan it on the next read.
+      const snapshot = await api.readDocument(documentPath)
+      const nextText = appendCaptureNode(snapshot.text, line)
+      if (nextText === null) return false
+
+      const result = await api.write(documentPath, nextText, stampOf(snapshot))
+      if (result.kind === 'conflict') {
+        reveal.flash('Today’s Daily Document changed on disk. Try capturing again.')
+        return false
+      }
+
+      await afterWrite()
+      return true
+    } catch (error) {
+      reveal.flash(`Could not capture — ${reasonOf(error)}`)
+      return false
+    }
+  }
+
   async function followLink(target: LinkTarget): Promise<void> {
     if (switching) return
     await title.settle()
@@ -909,6 +970,7 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     toggleAgendaState,
     isAgendaOpen: () => agendaOpen,
     createAndOpen,
+    captureToToday,
     createDraft,
     commitTitle,
     followLink,

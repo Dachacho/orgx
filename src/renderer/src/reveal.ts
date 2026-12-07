@@ -74,7 +74,8 @@ export class RevealLine {
 
     // Leaving an overlay for chrome without its own context hands the line
     // back to the editor's hints instead of stranding overlay keys there.
-    if (this.element.dataset.revealContext === 'overlay') this.show(this.fallback)
+    const context = this.element.dataset.revealContext
+    if (context === 'overlay' || context === 'capture') this.show(this.fallback)
   }
 
   private readonly handleKeyDown = (): void => {

@@ -57,6 +57,12 @@ export interface EditorCapture {
   caret: number
 }
 
+/** A CodeMirror selection range: both ends, so the direction survives. */
+export interface EditorSelection {
+  anchor: number
+  head: number
+}
+
 export interface OutlineEditor {
   /**
    * Give the editor focus at the start of the session: the restored caret when
@@ -80,6 +86,13 @@ export interface OutlineEditor {
   load: (doc: string, history: unknown, position?: EditorPosition) => void
   /** Where the reader is right now, for the back stack. */
   capture: () => EditorCapture
+  /** The exact selection range, for an overlay that must hand it back. */
+  selection: () => EditorSelection
+  /**
+   * Put the selection range and scroll back where they were after an overlay
+   * wrote to the buffer. Offsets are clamped, never trusted blindly.
+   */
+  restoreSelection: (selection: EditorSelection, scrollTop?: number) => void
   /** Jump to a Node or line without changing the buffer. */
   goTo: (position: EditorPosition) => void
   focus: () => void
@@ -319,6 +332,26 @@ export function createOutlineEditor(options: OutlineEditorOptions): OutlineEdito
       scrollTop: view.scrollDOM.scrollTop,
       caret: view.state.selection.main.head
     }),
+    selection: () => ({
+      anchor: view.state.selection.main.anchor,
+      head: view.state.selection.main.head
+    }),
+    restoreSelection: (selection, scrollTop) => {
+      const length = view.state.doc.length
+      const anchor = Math.min(Math.max(0, selection.anchor), length)
+      const head = Math.min(Math.max(0, selection.head), length)
+
+      view.dispatch({ selection: { anchor, head } })
+
+      if (scrollTop !== undefined) {
+        view.scrollDOM.scrollTop = scrollTop
+        // CodeMirror measures after a transaction; restore one frame later so
+        // its own scroll-into-view cannot win the race.
+        requestAnimationFrame(() => {
+          view.scrollDOM.scrollTop = scrollTop
+        })
+      }
+    },
     goTo,
     focus: () => view.focus(),
     scrollTop: () => view.scrollDOM.scrollTop,

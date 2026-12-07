@@ -172,6 +172,23 @@ export function parseDeadlineInput(input: string, now: Date = new Date()): strin
 }
 
 /**
+ * A canonical day as the short chip text: `Dec 11`, or `Dec 11, 2027` outside
+ * the current year. Null when the value is not a real ISO day. The year is
+ * omitted only for the writer's current local year, so `Dec 11` and
+ * `Dec 11, 2027` mean what they read.
+ */
+export function formatCalendarDayLabel(iso: string, now: Date = new Date()): string | null {
+  const day = parseIso(iso)
+  if (day === null) return null
+
+  const today = localDay(now)
+  const month = MONTH_NAMES[day.month - 1] ?? ''
+  const shortMonth = month.slice(0, 1).toUpperCase() + month.slice(1, 3)
+  const year = day.year === today.year ? '' : `, ${day.year}`
+  return `${shortMonth} ${day.day}${year}`
+}
+
+/**
  * How a stored deadline reads in the editor. An unparseable value is returned
  * verbatim rather than hidden, so a hand-written line keeps its meaning.
  */
@@ -182,12 +199,10 @@ export function formatDeadline(value: string, now: Date = new Date()): DeadlineL
   const day = parseIso(iso)
   if (day === null) return { label: value.trim(), overdue: false, iso: null }
 
+  const label = formatCalendarDayLabel(iso, now)
+  if (label === null) return { label: value.trim(), overdue: false, iso: null }
+
   const today = localDay(now)
   const overdue = dayNumber(day) < dayNumber(today)
-  const month = MONTH_NAMES[day.month - 1] ?? ''
-  const shortMonth = month.slice(0, 1).toUpperCase() + month.slice(1, 3)
-  const year = day.year === today.year ? '' : `, ${day.year}`
-  const label = `${overdue ? 'Overdue · ' : ''}${shortMonth} ${day.day}${year}`
-
-  return { label, overdue, iso }
+  return { label: `${overdue ? 'Overdue · ' : ''}${label}`, overdue, iso }
 }

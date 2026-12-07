@@ -28,8 +28,15 @@ export const AGENDA_COMMANDS: readonly RevealCommand[] = [
   { id: 'agenda-close', keys: ['Esc'], label: 'Close' }
 ]
 
+/** Capture has no rows, so its line names only what Enter and Esc do. */
+export const CAPTURE_COMMANDS: readonly RevealCommand[] = [
+  { id: 'capture-submit', keys: ['↵'], label: 'Add to today' },
+  { id: 'capture-close', keys: ['Esc'], label: 'Cancel' }
+]
+
 export const REVEAL_CONTEXTS: RevealContexts = {
   outline: NAVIGATION_COMMANDS,
   overlay: OVERLAY_COMMANDS,
+  capture: CAPTURE_COMMANDS,
   agenda: AGENDA_COMMANDS
 }

@@ -1273,12 +1273,21 @@ main {
   }
 }
 
-.overlay-input {
+.overlay-input-bar {
+  position: relative;
   flex: none;
+  display: flex;
+  align-items: center;
   height: 48px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.overlay-input {
+  flex: 1;
+  height: 100%;
+  min-width: 0;
   padding: 0 16px;
   border: 0;
-  border-bottom: 1px solid var(--hairline);
   background: transparent;
   color: var(--ink);
   font-family: inherit;
@@ -1287,8 +1296,35 @@ main {
   outline: none;
 }
 
+.overlay-input-bar-with-badge .overlay-input {
+  padding-right: 96px;
+}
+
+/* Capture is one line: no hairline for rows that do not exist. */
+.overlay-input-bar-solo {
+  border-bottom: 0;
+}
+
 .overlay-input::placeholder {
   color: var(--ink-muted);
+}
+
+.overlay-badge {
+  position: absolute;
+  right: 12px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--keycap-bg);
+  color: var(--ink-muted);
+  font-family: ui-monospace, 'SF Mono', 'JetBrains Mono', monospace;
+  font-size: 11px;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.overlay-badge[hidden] {
+  display: none;
 }
 
 .overlay-list {
