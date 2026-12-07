@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { mkdirSync, readdirSync, readFileSync } from 'node:fs'
+import { mkdirSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   cleanupBoxes,
@@ -7,6 +7,7 @@ import {
   editorText,
   harness,
   open,
+  readTextOrEmpty,
   rememberWorkspace,
   todayFile,
   typeInEditor,
@@ -55,7 +56,7 @@ test('the first keystroke creates the document, not the launch', async () => {
   await typeInEditor(window, 'the first line')
   await expect.poll(() => editorText(window)).toContain('the first line')
   await expect
-    .poll(() => readFileSync(todayFile(box.workspace), 'utf8'))
+    .poll(() => readTextOrEmpty(todayFile(box.workspace)))
     .toContain('the first line')
 
   await app.close()
@@ -68,7 +69,7 @@ test('second launch reopens the workspace and the document without a picker', as
   const first = await open(box)
   await typeInEditor(first.window, 'kept across launches')
   await expect
-    .poll(() => readFileSync(todayFile(box.workspace), 'utf8'))
+    .poll(() => readTextOrEmpty(todayFile(box.workspace)))
     .toContain('kept across launches')
   await first.app.close()
 

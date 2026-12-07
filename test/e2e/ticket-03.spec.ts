@@ -1,11 +1,11 @@
 import { expect, test, type Page } from '@playwright/test'
-import { readFileSync } from 'node:fs'
 import {
   cleanupBoxes,
   editorText,
   harness,
   launch,
   open,
+  readTextOrEmpty,
   todayFile,
   typeInEditor,
   type Harness
@@ -27,7 +27,7 @@ async function startDocument(
 ): Promise<{ app: Awaited<ReturnType<typeof open>>['app']; window: Page }> {
   const opened = await open(box)
   await typeInEditor(opened.window, SOURCE)
-  await expect.poll(() => readFileSync(todayFile(box.workspace), 'utf8')).toBe(SOURCE)
+  await expect.poll(() => readTextOrEmpty(todayFile(box.workspace))).toBe(SOURCE)
   return opened
 }
 
@@ -41,7 +41,7 @@ test('typing a heading or a body edits the Markdown buffer itself', async () => 
   expect(await editorText(window)).toContain('deep line')
 
   // The buffer is the file: the parsed copy never comes back as a rewrite.
-  expect(readFileSync(todayFile(box.workspace), 'utf8')).toBe(SOURCE)
+  expect(readTextOrEmpty(todayFile(box.workspace))).toBe(SOURCE)
 
   await app.close()
 })
@@ -69,7 +69,7 @@ test('a heading has a fold marker, folding hides its subtree and unfolding resto
   expect(await editorText(window)).toContain('last line')
 
   // Fold state is per session: it never reaches the file.
-  expect(readFileSync(todayFile(box.workspace), 'utf8')).toBe(SOURCE)
+  expect(readTextOrEmpty(todayFile(box.workspace))).toBe(SOURCE)
 
   await marker(window, 0).click()
   await expect(marker(window, 0)).toHaveAttribute('data-folded', 'false')
@@ -114,7 +114,7 @@ test('Alt+Left folds and Alt+Right unfolds the current subtree, caret included',
   // The caret comes back to where it was inside, so typing lands there.
   await window.keyboard.type('!')
   await expect
-    .poll(() => readFileSync(todayFile(box.workspace), 'utf8'))
+    .poll(() => readTextOrEmpty(todayFile(box.workspace)))
     .toContain('deep line!')
 
   await app.close()
@@ -127,7 +127,7 @@ test('a caret on the blank line under a Node still folds that Node', async () =>
   const source = '# Project\nintro line\n\n# Second\nlast line\n'
   const { app, window } = await open(box)
   await typeInEditor(window, source)
-  await expect.poll(() => readFileSync(todayFile(box.workspace), 'utf8')).toBe(source)
+  await expect.poll(() => readTextOrEmpty(todayFile(box.workspace))).toBe(source)
 
   await window.locator('#editor .cm-line', { hasText: 'intro line' }).click()
   await window.keyboard.press('End')
@@ -168,7 +168,7 @@ test('nested folds survive their parent folding and unfolding', async () => {
 
   await marker(window, 1).click()
   await expect.poll(() => editorText(window)).toContain('deep line')
-  expect(readFileSync(todayFile(box.workspace), 'utf8')).toBe(SOURCE)
+  expect(readTextOrEmpty(todayFile(box.workspace))).toBe(SOURCE)
 
   await app.close()
 })

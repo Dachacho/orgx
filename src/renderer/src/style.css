@@ -1,20 +1,26 @@
 :root {
   color-scheme: light dark;
   --paper: #fbfaf7;
+  --elevated: #ffffff;
   --ink: #22201d;
   --dim: #8a8378;
   --root-rule: rgb(34 32 29 / 0.1);
   --keycap: rgb(34 32 29 / 0.05);
+  --danger: #b82e2e;
+  --done: #1f6b47;
   --measure: 68ch;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
     --paper: #191817;
+    --elevated: #1c1c1a;
     --ink: #e9e5de;
     --dim: #7d766c;
     --root-rule: rgb(233 229 222 / 0.12);
     --keycap: rgb(233 229 222 / 0.07);
+    --danger: #e86c6c;
+    --done: #6eb886;
   }
 }
 
@@ -62,12 +68,68 @@ main {
   flex: 1;
   min-height: 0;
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
   padding: 48px 32px 24px;
   overflow: hidden;
 }
 
+/* Inline, never modal: the external-edit bar sits above the editor. */
+#banner {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  max-width: var(--measure);
+  margin-bottom: 16px;
+  padding: 10px 12px;
+  background: var(--elevated);
+  border: 1px solid var(--danger);
+  border-radius: 4px;
+  color: var(--ink);
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.8125rem;
+}
+
+#banner[hidden] {
+  display: none;
+}
+
+.banner-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 16px;
+}
+
+.banner-action {
+  appearance: none;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--dim);
+  font: inherit;
+  cursor: pointer;
+  border-radius: 2px;
+}
+
+.banner-action:hover {
+  color: var(--ink);
+}
+
+.banner-action:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.banner-action-reload {
+  color: var(--danger);
+}
+
 #editor {
+  flex: 1;
   width: 100%;
   max-width: var(--measure);
   height: 100%;
@@ -165,6 +227,41 @@ main {
   font-size: 0.8125rem;
   line-height: 1.4;
   user-select: none;
+}
+
+.reveal-commands {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  margin-left: auto;
+}
+
+.reveal-save {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--dim);
+}
+
+.reveal-save[hidden] {
+  display: none;
+}
+
+.reveal-save-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--done);
+}
+
+.reveal-save[data-state='error'] {
+  color: var(--danger);
+}
+
+.reveal-save[data-state='error'] .reveal-save-dot {
+  background: var(--danger);
 }
 
 .reveal-command {

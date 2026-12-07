@@ -1,7 +1,13 @@
 import { app, BrowserWindow, ipcMain } from 'electron'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { IPC } from '../shared/api'
+import { join } from 'node:path'
+import { IPC, isDocumentStamp } from '../shared/api'
+import {
+  flushDocument,
+  readDocumentSnapshot,
+  saveConflictCopy,
+  saveDocument,
+  stampOfSnapshot
+} from './atomic-save'
 import {
   inspectStoredWorkspace,
   openWorkspace,
@@ -72,19 +78,56 @@ function registerIpc(): void {
   ipcMain.handle(IPC.bootstrap, async () => {
     if (opened === null) opened = await openedReady
     if (opened === null) throw new Error('no workspace was opened')
+    const snapshot = readDocumentSnapshot(opened.documentPath)
     return {
       documentPath: opened.documentPath,
-      text: opened.exists ? readFileSync(opened.documentPath, 'utf8') : '',
-      exists: opened.exists
+      text: snapshot.text,
+      exists: snapshot.exists,
+      stamp: stampOfSnapshot(snapshot)
     }
   })
 
-  ipcMain.handle(IPC.write, (_event, text: unknown) => {
-    if (opened === null || typeof text !== 'string') return
-    mkdirSync(dirname(opened.documentPath), { recursive: true })
-    // Naive write on purpose: ticket 05 replaces this with the atomic saver.
-    writeFileSync(opened.documentPath, text, 'utf8')
-    opened.exists = true
+  ipcMain.handle(IPC.read, (_event, documentPath: unknown) => {
+    if (typeof documentPath !== 'string') throw new Error('doc:read expects a path')
+    return readDocumentSnapshot(documentPath)
+  })
+
+  ipcMain.handle(
+    IPC.write,
+    (_event, documentPath: unknown, text: unknown, expected: unknown) => {
+      if (
+        typeof documentPath !== 'string' ||
+        typeof text !== 'string' ||
+        !isDocumentStamp(expected)
+      ) {
+        throw new Error('doc:write expects a path, text and stamp')
+      }
+
+      const result = saveDocument(documentPath, text, expected)
+      if (opened !== null && result.kind === 'saved' && opened.documentPath === documentPath) {
+        opened.exists = true
+      }
+      return result
+    }
+  )
+
+  ipcMain.handle(IPC.saveCopy, (_event, documentPath: unknown, text: unknown) => {
+    if (typeof documentPath !== 'string' || typeof text !== 'string') {
+      throw new Error('doc:save-copy expects a path and text')
+    }
+    return saveConflictCopy(documentPath, text)
+  })
+
+  ipcMain.on(IPC.flushWrite, (event, documentPath: unknown, text: unknown, expected: unknown) => {
+    if (
+      typeof documentPath !== 'string' ||
+      typeof text !== 'string' ||
+      !isDocumentStamp(expected)
+    ) {
+      event.returnValue = null
+      return
+    }
+    event.returnValue = flushDocument(documentPath, text, expected)
   })
 
   ipcMain.on(IPC.editable, () => {
