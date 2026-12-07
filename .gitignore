@@ -23,9 +23,9 @@ Thumbs.db
 !.vscode/extensions.json
 
 # Disposable agent output: review reports, prototypes, handoffs, notes.
-# Specs and tickets are tracked under specs/ because worktrees need them.
+# Specs and tickets live as GitHub Issues, so no tracker files are tracked here.
 # Research is local-only: it records what was true on the day it was written,
-# so a stale copy in git is worse than none. Tickets state the claim inline.
+# so a stale copy in git is worse than none. Issues state the claim inline.
 # Durable decisions live in docs/adr and GLOSSARY.md.
 .scratch/
 /research/

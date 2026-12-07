@@ -6,7 +6,7 @@ You open a **Workspace** folder, land in today's **Daily Document**, and write. 
 
 ## Status
 
-Early. The app shell, workspace and Markdown model have landed; the outline editor and the rest of the first cut are tracked as tickets under [`specs/first-cut/`](specs/first-cut/spec.md).
+Early. The app shell, the Markdown model, the outline editor, and structural operations with restart-surviving undo have landed. The rest of the first cut is tracked in GitHub Issues.
 
 ## Stack
 
@@ -37,12 +37,11 @@ test/unit/     vitest
 test/e2e/      Playwright against the built app
 docs/adr/      Decisions that outlive the work
 docs/agents/   How agents track issues and triage them
-specs/         Spec and tickets for the work in progress
 research/      Background notes, local-only and gitignored
 .agents/       Skills for coding agents
 ```
 
-`specs/` is tracked because worktrees need it. `research/` is not: it records what was true on the day it was written, and each ticket states the claim it relies on. See [`docs/agents/issue-tracker.md`](docs/agents/issue-tracker.md).
+Issues and specs live on GitHub Issues, and [`docs/agents/issue-tracker.md`](docs/agents/issue-tracker.md) says how to work them with `gh`. `research/` stays local-only and gitignored: it records what was true on the day it was written, so each issue states the claim it relies on inline.
 
 ## Working with agents
 

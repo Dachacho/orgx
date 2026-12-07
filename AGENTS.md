@@ -10,11 +10,17 @@
 - `npm run verify` — typecheck, unit, build + e2e. No windows.
 - `npm run verify:full` — the above plus `check:startup`; four windows flash by.
 
+## Delegation
+
+- **Lead (Gemini 4 Neon)** owns specs, design decisions, frontier selection, and final review.
+- **Worker (`opencode-go/deepseek-v4.1-flash`)** takes implementation, codebase exploration, and mechanical cleanups. Use `isolation: "worktree"` for code tickets; `variant: "low"` for exploration/docs, `"high"` for implementation/review, `"max"` for tricky debugging.
+- **Worker exit contract:** read the GitHub issue, its parent spec, `GLOSSARY.md`, and relevant `docs/adr/`; build with TDD; run `npm run verify` until green; commit on the worktree branch referencing `Closes #<N>`; return a concise summary.
+
 ## Agent skills
 
 ### Issue tracker
 
-Specs and tickets live as tracked markdown files under `specs/<feature>/`. Research notes under `research/` are local-only and gitignored; `.scratch/` is ignored working space only. See `docs/agents/issue-tracker.md`.
+Specs and tickets live as GitHub Issues on this repo (managed via `gh`, with native sub-issues and `blocked_by` dependencies). Research notes under `research/` and scratch work under `.scratch/` are local-only and gitignored. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

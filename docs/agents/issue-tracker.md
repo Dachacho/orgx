@@ -1,48 +1,52 @@
-# Issue tracker: tracked Markdown specs
+# Issue tracker: GitHub
 
-Specs and tickets live under `specs/`, tracked in git. Research notes live under `research/` but are **not** tracked: they record what was true on the day they were written, and the claim they support is stated inline in the ticket that cites them.
+Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all operations.
 
-They are tracked for one concrete reason: **a git worktree only contains what git tracks.** The parallel workflow (`/implement-spec`, one implementer per worktree) hands each worker a ticket path, and a worker that cannot read its own ticket is dead on arrival. An ignored tracker works for one session in the main checkout and fails the moment there are two.
+## Conventions
 
-`.scratch/` is still gitignored. It now holds only disposable working artifacts: review reports, prototypes, handoffs, notes, one-off scripts. If something would be needed by a fresh clone or another worktree, it does not belong there.
+- **Create an issue**: `gh issue create --title "..." --body "..."`. Use a heredoc for multi-line bodies.
+- **Read an issue**: `gh issue view <number> --json number,title,body,labels,comments`.
+- **List issues**: `gh issue list --state open --json number,title,body,labels,comments --jq '[.[] | {number, title, body, labels: [.labels[].name], comments: [.comments[].body]}]'` with appropriate `--label` and `--state` filters.
+- **Make an issue a sub-issue of a parent**: `gh issue create --parent <parent> ...`, or `gh issue edit <parent> --add-sub-issue <child>` afterwards (`gh` 2.94+). Older `gh`: `gh api --method POST repos/<owner>/<repo>/issues/<parent>/sub_issues -F sub_issue_id=<child-db-id>` (database id, as in **Blocking** below). Without sub-issues, put `Part of #<parent>` at the top of the child body.
+- **Blocking**: GitHub's **native issue dependencies**, the canonical, UI-visible representation. Add an edge with `gh issue create --blocked-by <n>,<n> ...` or `gh issue edit <child> --add-blocked-by <blocker>` (`gh` 2.94+). Older `gh`: `gh api --method POST repos/<owner>/<repo>/issues/<child>/dependencies/blocked_by -F issue_id=<blocker-db-id>`, where `<blocker-db-id>` is the blocker's numeric **database id** (`gh api repos/<owner>/<repo>/issues/<n> --jq .id`, _not_ the `#number` or `node_id`). Where dependencies aren't available, fall back to a `Blocked by: #<n>, #<n>` line at the top of the child body. A ticket is unblocked when every blocker is closed.
+- **Count open blockers**: `gh api repos/<owner>/<repo>/issues/<n> --jq .issue_dependencies_summary.blocked_by` (open blockers only; 0 means startable). `gh issue view <n> --json blockedBy` also lists closed blockers, so filter it: `--jq '[.blockedBy.nodes[] | select(.state == "OPEN")] | length'`.
+- **Comment on an issue**: `gh issue comment <number> --body "..."`
+- **Apply / remove labels**: `gh issue edit <number> --add-label "..."` / `--remove-label "..."`
+- **Close**: post the explanation with `gh issue comment <number> --body "..."`, then `gh issue close <number>`. On an already-closed issue, `gh issue close --comment` drops the comment and still exits 0.
 
-## Layout
+Infer the repo from `git remote -v`; `gh` does this automatically when run inside a clone.
 
-- One feature per directory: `specs/<feature-slug>/`
-- The spec is `specs/<feature-slug>/spec.md`
-- Implementation issues are one file per ticket at `specs/<feature-slug>/issues/<NN>-<slug>.md`, numbered from `01`, never a single combined tickets file
-- Research notes live at `research/<NN>-<slug>.md` and are gitignored. Link them from a ticket for the reader's benefit, but never make the ticket's reasoning depend on the link: a worktree will not have the file, and a stale copy is misleading anyway
-- Triage state is recorded as a `Status:` line near the top of each issue file (see `triage-labels.md` for the role strings)
-- Blocking is a `Depends on: NN, NN` line near the top; `Depends on: none` for a ticket that can start immediately
-- Comments and conversation history append to the bottom of the file under a `## Comments` heading
+File issues only into the user's own repo. Never file into `mattpocock/skills` (the repo these skills come from) unless the user owns it. In a fork, `gh` can default to the upstream parent, so before the first `gh issue create` of a session, check the target with `gh repo view --json nameWithOwner` and confirm it with the user if it is not their repo.
 
-Anything durable — a decision that outlives the work — still belongs in `docs/adr/`, not in a ticket. A ticket is a plan, not a record.
+**Local-only paths**: `research/` and `.scratch/` are gitignored and invisible to a fresh clone or a worktree. Never make an issue depend on a file in either — state the claim inline in the issue instead. Anything durable (a decision that outlives the work) belongs in `docs/adr/`, not in an issue.
 
-## Worktrees and parallel runs
+## Pull requests as a triage surface
 
-- A new worktree already contains every tracked spec and ticket, but no research notes. Verify with `ls specs/<feature>/issues`; if the directory is empty, the worktree was branched from before the tracker was tracked.
-- Never copy the tracker into a worktree and never re-add an ignored `.scratch/` beside it. Two copies drift, and the worktree's copy disappears on cleanup.
-- Treat ticket files as **read-only inputs** during a run. The orchestrator owns the frontier and assigns each ticket; workers do not self-select.
-- A worker records completion the only way a worktree can: `Status: done` plus its evidence under `## Comments`, committed on its own branch. The merge into the integration branch carries it, and the orchestrator computes the frontier from what has merged, not from what a ticket file claims.
-- Claims exist for hand-driven parallel sessions, where two humans (or two loose agent sessions) share the main checkout. They are not visible across worktrees, so put them in `.scratch/<feature>/run.md` in the main checkout, one line per ticket: `NN — claimed by <name> at <time>`. Never put a claim in the tracked ticket; it is the one write that would collide across branches.
+**PRs as a request surface: no.** _(Set to `yes` if this repo treats external PRs as feature requests; `/triage` reads this flag.)_
+
+When set to `yes`, PRs run through the same labels and states as issues, using the `gh pr` equivalents:
+
+- **Read a PR**: `gh pr view <number>`, then `gh pr view <number> --comments` (off a TTY, `--comments` prints only the comments, not the body), and `gh pr diff <number>` for the diff.
+- **List external PRs for triage**: `gh api --paginate 'repos/{owner}/{repo}/pulls?state=open' --jq '.[] | select(.author_association | IN("OWNER","MEMBER","COLLABORATOR") | not) | {number, title, author: .user.login, author_association, labels: [.labels[].name]}'`.
+- **Comment / label / close**: `gh pr comment`, `gh pr edit --add-label`/`--remove-label`, `gh pr close`.
+
+GitHub shares one number space across issues and PRs, so a bare `#42` may be either: resolve with `gh pr view 42` and fall back to `gh issue view 42`.
 
 ## When a skill says "publish to the issue tracker"
 
-Create a new file under `specs/<feature-slug>/` (creating the directory if needed) and `git add` it in the same commit as the code change that resolves it.
+Create a GitHub issue.
 
 ## When a skill says "fetch the relevant ticket"
 
-Read the file at the referenced path. The user will normally pass the path or the issue number directly.
+Read it as in **Read an issue** above.
 
 ## Wayfinding operations
 
-Used by `/wayfinder`. The **map** is a file with one **child** file per ticket.
+Used by `/wayfinder`. The **map** is a single issue with **child** issues as tickets.
 
-- **Map**: `specs/<effort>/map.md` (the Notes / Decisions-so-far / Fog body).
-- **Child ticket**: `specs/<effort>/issues/NN-<slug>.md`, numbered from `01`, with the question in the body. A `Type:` line records the ticket type (`research`/`prototype`/`grilling`/`task`); a `Status:` line records `claimed`/`resolved`.
-- **Blocking**: a `Blocked by: NN, NN` line near the top. A ticket is unblocked when every file it lists is `resolved`.
-- **Frontier**: scan `specs/<effort>/issues/` for files that are open, unblocked, and unclaimed; first by number wins.
-- **Claim**: set `Status: claimed` and save before any work.
-- **Resolve**: append the answer under an `## Answer` heading, set `Status: resolved`, then append a context pointer (gist + link) to the map's Decisions-so-far in `map.md`.
-
-Wayfinding is a single-session, human-in-the-loop flow, so its file-level claims are safe. Do not run two wayfinder sessions against one map.
+- **Map**: a single issue labelled `wayfinder:map`, holding the Notes / Decisions-so-far / Fog body. `gh issue create --label wayfinder:map`.
+- **Child ticket**: an issue linked to the map as a GitHub sub-issue (see **Make an issue a sub-issue of a parent**). Where sub-issues aren't enabled, add the child to a task list in the map body and put `Part of #<map>` at the top of the child body. Labels: `wayfinder:<type>` (`research`/`prototype`/`grilling`/`task`). Once claimed, the ticket is assigned to the driving dev.
+- **Blocking**: see **Blocking** under Conventions.
+- **Frontier query**: list the map's open sub-issues with no assignee and no open blocker, in map order; the first wins. `gh api --paginate repos/{owner}/{repo}/issues/<map>/sub_issues --jq '.[] | select(.state == "open" and (.assignees | length) == 0 and .issue_dependencies_summary.blocked_by == 0) | "#\(.number) \(.title)"'`. Without sub-issues, read the children from the map's task list instead, and drop any with an assignee or an open issue in its `Blocked by` line.
+- **Claim**: `gh issue edit <n> --add-assignee @me`, the session's first write.
+- **Resolve**: `gh issue comment <n> --body "<answer>"`, then `gh issue close <n>`, then append a context pointer (gist + link) to the map's Decisions-so-far.
