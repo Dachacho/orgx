@@ -34,7 +34,6 @@ import { outlineOf } from './outline'
 import { nodeIndexAt } from './structure'
 import {
   backspacePastProperties,
-  cycleState,
   enterPastProperties,
   readNodeDeadline,
   setDeadline,
@@ -73,7 +72,7 @@ const deadlineEditor = StateField.define<DeadlineEditorState | null>({
 
 function applyResult(
   view: EditorView,
-  result: ReturnType<typeof cycleState>,
+  result: ReturnType<typeof toggleState>,
   userEvent: string,
   notice: Notice
 ): boolean {
@@ -108,11 +107,6 @@ function applyResult(
     annotations: isolateHistory.of('full')
   })
   return true
-}
-
-function cycleAt(view: EditorView, headingFrom: number, notice: Notice): void {
-  applyResult(view, cycleState(view.state.doc.toString(), headingFrom), 'input.state', notice)
-  view.focus()
 }
 
 function toggleAt(view: EditorView, headingFrom: number, notice: Notice): void {
@@ -565,7 +559,7 @@ export function taskKeymap(notice: Notice): KeyBinding[] {
           notice?.('Put the caret in a Node first.')
           return true
         }
-        cycleAt(view, heading.from, notice)
+        toggleAt(view, heading.from, notice)
         return true
       }
     },

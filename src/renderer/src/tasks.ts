@@ -122,34 +122,11 @@ function todoInsertion(heading: OutlineHeading): StructuralEdit {
 }
 
 /**
- * `none → TODO → DONE → none`. Only the keyword on the heading line changes,
- * so a DONE Task keeps its deadline and every other property.
- */
-export function cycleState(source: string, position: number): TaskResult {
-  const heading = headingAt(source, position)
-  if (heading === null) return null
-
-  if (heading.state === null) {
-    return edit([todoInsertion(heading)])
-  }
-
-  if (heading.stateFrom === null || heading.stateTo === null) return null
-
-  if (heading.state === 'TODO') {
-    return edit([{ from: heading.stateFrom, to: heading.stateTo, insert: 'DONE' }])
-  }
-
-  // DONE → none also removes the separator around the keyword so the heading
-  // does not keep a stray gap or trailing space.
-  const removeFrom =
-    heading.titleFrom === heading.lineEnd ? heading.hashEnd : heading.stateFrom
-  return edit([{ from: removeFrom, to: heading.titleFrom, insert: '' }])
-}
-
-/**
- * Mouse-click toggle on a State badge: `TODO ↔ DONE` (and `none → TODO`), so
- * clicking `DONE` unchecks a Task back to `TODO` instead of removing the badge.
- * Keyboard `⌘↵` keeps the full three-state cycle (`cycleState`).
+ * Toggle the State of the Task under the caret as one step:
+ * `none → TODO` on a plain heading, then `TODO ↔ DONE`. A `DONE` Task never
+ * drops back to none; removing the keyword remains ordinary text editing.
+ * Only the keyword (or its insertion point) changes, so a DONE Task keeps its
+ * deadline and every other property.
  */
 export function toggleState(source: string, position: number): TaskResult {
   const heading = headingAt(source, position)
@@ -209,18 +186,24 @@ export function setDeadline(source: string, position: number, isoDate: string | 
       return edit([{ from: existing.from, to: existing.lineEnd, insert: '' }])
     }
 
-    if (source.slice(existing.valueFrom, existing.textEnd) === isoDate) {
-      return { kind: 'noop', message: '' }
+    const changes: StructuralEdit[] = []
+    // Editing an existing deadline on a plain heading promotes it to TODO in
+    // the same undo step, even when only the date was retyped unchanged.
+    if (heading.state === null) changes.push(todoInsertion(heading))
+
+    if (source.slice(existing.valueFrom, existing.textEnd) !== isoDate) {
+      changes.push({ from: existing.valueFrom, to: existing.textEnd, insert: isoDate })
     }
 
-    return edit([{ from: existing.valueFrom, to: existing.textEnd, insert: isoDate }])
+    if (changes.length === 0) return { kind: 'noop', message: '' }
+    return edit(changes)
   }
 
   if (isoDate === null) return { kind: 'noop', message: 'There is no deadline to clear.' }
 
   const changes: StructuralEdit[] = []
   // Adding a deadline to a plain heading turns it into a TODO Task in the same
-  // undo step; updating an existing deadline or a DONE Task leaves its State alone.
+  // undo step; adding one to a DONE Task leaves its State alone.
   if (heading.state === null) changes.push(todoInsertion(heading))
   changes.push(insertion(source, heading, block, `deadline:: ${isoDate}`))
   return edit(changes)

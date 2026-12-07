@@ -66,8 +66,10 @@ export interface AgendaSection {
 
 export interface Agenda {
   sections: AgendaSection[]
-  /** Every row in render order, for keyboard movement. */
+  /** Every active row in render order, for keyboard movement. */
   rows: AgendaRow[]
+  /** Settled `DONE` Tasks, quiet and out of the active navigation. */
+  done: AgendaRow[]
 }
 
 const SECTION_ORDER: readonly AgendaSectionKey[] = [
@@ -254,9 +256,33 @@ function sortRows(key: AgendaSectionKey, rows: AgendaRow[]): AgendaRow[] {
 }
 
 /**
- * Build the Agenda from Workspace Nodes. `DONE` Tasks are excluded everywhere;
+ * Settled rows read newest first so the most recently finished work surfaces
+ * first; undated and unreadable-deadline Tasks follow, ordered by place.
+ */
+function sortDoneRows(rows: AgendaRow[]): AgendaRow[] {
+  const byPlace = (left: AgendaRow, right: AgendaRow): number => {
+    const title = left.documentTitle.localeCompare(right.documentTitle)
+    if (title !== 0) return title
+    if (left.line !== right.line) return left.line - right.line
+    return left.title.localeCompare(right.title)
+  }
+
+  return [...rows].sort((left, right) => {
+    if (left.iso !== null && right.iso !== null) {
+      const days = (right.daysFromToday ?? 0) - (left.daysFromToday ?? 0)
+      return days !== 0 ? days : byPlace(left, right)
+    }
+    if (left.iso !== null) return -1
+    if (right.iso !== null) return 1
+    return byPlace(left, right)
+  })
+}
+
+/**
+ * Build the Agenda from Workspace Nodes. Active sections exclude `DONE` Tasks;
  * a dated Node without a State still appears under its date section, while an
- * undated Node appears only when it carries `TODO`.
+ * undated Node appears only when it carries `TODO`. Every `DONE` Task lands in
+ * `done`, regardless of date or horizon, so settled work stays reachable.
  */
 export function buildAgenda(
   nodes: readonly AgendaSourceNode[],
@@ -270,11 +296,15 @@ export function buildAgenda(
     undated: [],
     needsFix: []
   }
+  const done: AgendaRow[] = []
 
   for (const node of nodes) {
-    if (node.state === 'DONE') continue
-
     const row = sourceRow(node, today)
+
+    if (node.state === 'DONE') {
+      done.push(row)
+      continue
+    }
 
     if (node.deadline === null) {
       if (node.state === 'TODO') buckets.undated.push(row)
@@ -300,7 +330,11 @@ export function buildAgenda(
     rows: sortRows(key, buckets[key])
   })).filter((section) => section.rows.length > 0)
 
-  return { sections, rows: sections.flatMap((section) => section.rows) }
+  return {
+    sections,
+    rows: sections.flatMap((section) => section.rows),
+    done: sortDoneRows(done)
+  }
 }
 
 /**
@@ -333,8 +367,9 @@ export function toggleTaskDone(source: string, offset: number): string | null {
 
 /**
  * Advance one Agenda row's State in place without touching its properties,
- * body or line endings: `null → TODO` for a stateless dated Node, or
- * `TODO → DONE` for an open Task.
+ * body or line endings: `null → TODO` for a stateless dated Node,
+ * `TODO → DONE` for an open Task, or `DONE → TODO` when reopening a settled
+ * Task from the DONE drawer.
  */
 export function toggleAgendaRowState(source: string, offset: number): string | null {
   const headings = outlineHeadings(source)
@@ -342,11 +377,12 @@ export function toggleAgendaRowState(source: string, offset: number): string | n
     headings.find((candidate) => candidate.from === offset) ??
     headings.find((candidate) => offset >= candidate.from && offset <= candidate.lineEnd)
 
-  if (heading === undefined || heading.state === 'DONE') return null
+  if (heading === undefined) return null
 
-  if (heading.state === 'TODO') {
+  if (heading.state === 'TODO' || heading.state === 'DONE') {
     if (heading.stateFrom === null || heading.stateTo === null) return null
-    return source.slice(0, heading.stateFrom) + 'DONE' + source.slice(heading.stateTo)
+    const next = heading.state === 'TODO' ? 'DONE' : 'TODO'
+    return source.slice(0, heading.stateFrom) + next + source.slice(heading.stateTo)
   }
 
   const needsLeadingSpace = heading.titleFrom === heading.hashEnd

@@ -554,10 +554,22 @@ main {
 
 #editor .cm-outline-heading.cm-outline-done {
   color: var(--ink-muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--ink-dim);
+  text-decoration-thickness: 1px;
 }
 
 #editor .cm-outline-heading.cm-outline-done .cm-outline-hashes {
   color: var(--ink-dim);
+}
+
+/* The rail, badge, raw keyword and chip are inline-block boxes, so they paint
+   their own line box and stay crisp while the title carries the strike. */
+#editor .cm-outline-heading.cm-outline-done .cm-outline-hashes,
+#editor .cm-outline-heading.cm-outline-done .state-badge,
+#editor .cm-outline-heading.cm-outline-done .cm-state-token,
+#editor .cm-outline-heading.cm-outline-done .deadline-chip {
+  text-decoration: none;
 }
 
 #editor .cm-foldPlaceholder {
@@ -769,7 +781,8 @@ main {
   display: none;
 }
 
-.backlinks-header {
+.backlinks-header,
+.agenda-done-header {
   appearance: none;
   display: flex;
   align-items: center;
@@ -791,12 +804,14 @@ main {
   cursor: pointer;
 }
 
-.backlinks-header:hover {
+.backlinks-header:hover,
+.agenda-done-header:hover {
   background: var(--hover);
   color: var(--ink);
 }
 
-.backlinks-chevron {
+.backlinks-chevron,
+.agenda-done-chevron {
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -805,12 +820,14 @@ main {
   height: 12px;
 }
 
-.backlinks-chevron svg {
+.backlinks-chevron svg,
+.agenda-done-chevron svg {
   width: 12px;
   height: 12px;
 }
 
-.backlinks-count {
+.backlinks-count,
+.agenda-done-count {
   color: var(--ink-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -1163,6 +1180,51 @@ main {
   padding: 0 6px;
   color: var(--ink-muted);
   font-size: 14px;
+}
+
+/* Settled DONE drawer: the quiet BACKLINKS language at the Agenda's foot. */
+.agenda-done {
+  margin-top: 32px;
+  padding-top: 4px;
+  border-top: 1px solid var(--hairline);
+}
+
+.agenda-done-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 28vh;
+  padding-top: 2px;
+  overflow-y: auto;
+}
+
+.agenda-done-list[hidden] {
+  display: none;
+}
+
+.agenda-done-row {
+  display: grid;
+  grid-template-columns: 4.5rem 9rem minmax(0, 1fr) minmax(0, 18ch);
+  align-items: center;
+  gap: 12px;
+  min-height: 32px;
+  padding: 0 6px;
+  border-radius: 4px;
+  color: var(--ink-muted);
+  font-size: 14px;
+  line-height: 1.35;
+  cursor: pointer;
+  user-select: none;
+}
+
+.agenda-done-row:hover {
+  background: var(--hover);
+}
+
+.agenda-done-row .agenda-heading {
+  color: var(--ink-muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--ink-dim);
+  text-decoration-thickness: 1px;
 }
 
 /* Overlays: one shell for ⌘K and ⌘F. */

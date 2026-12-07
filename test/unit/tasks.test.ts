@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import { applyEdits } from '../../src/renderer/src/structure'
 import {
   backspacePastProperties,
-  cycleState,
   enterPastProperties,
   readNodeDeadline,
   setDeadline,
@@ -33,76 +32,72 @@ function typedAfterEnter(source: string, position: number, text: string): string
   return edited.slice(0, entry.selection) + text + edited.slice(entry.selection)
 }
 
-function cycle(source: string): string {
+function toggle(source: string): string {
   const firstLine = source.split(/\r?\n/)[0]!
-  return applied(source, cycleState(source, firstLine.length))
+  return applied(source, toggleState(source, firstLine.length))
 }
 
-describe('cycleState', () => {
-  it('cycles none → TODO → DONE → none on the heading line', () => {
+describe('toggleState', () => {
+  it('toggles none → TODO → DONE → TODO and never drops DONE to none', () => {
     const none = '## Renew the domain\nbody\n'
 
-    const todo = cycle(none)
+    const todo = toggle(none)
     expect(todo).toBe('## TODO Renew the domain\nbody\n')
 
-    const done = cycle(todo)
+    const done = toggle(todo)
     expect(done).toBe('## DONE Renew the domain\nbody\n')
 
-    expect(cycle(done)).toBe(none)
+    expect(toggle(done)).toBe(todo)
   })
 
-  it('keeps the deadline and every other property when a Task is DONE', () => {
+  it('keeps the deadline and every other property through TODO ↔ DONE', () => {
     const source = '## TODO Renew\nid:: 7f3c1e2a\ndeadline:: 2026-12-01\nbody\n'
 
-    expect(cycle(source)).toBe('## DONE Renew\nid:: 7f3c1e2a\ndeadline:: 2026-12-01\nbody\n')
+    const done = toggle(source)
+    expect(done).toBe('## DONE Renew\nid:: 7f3c1e2a\ndeadline:: 2026-12-01\nbody\n')
+    expect(toggle(done)).toBe(source)
   })
 
   it('preserves an unparseable deadline line verbatim', () => {
     const source = '## TODO Renew\ndeadline:: someday\nbody\n'
-    expect(cycle(source)).toBe('## DONE Renew\ndeadline:: someday\nbody\n')
+    const done = toggle(source)
+    expect(done).toBe('## DONE Renew\ndeadline:: someday\nbody\n')
+    expect(toggle(done)).toBe(source)
   })
 
   it('keeps indentation, closing hashes and CRLF endings', () => {
-    expect(cycle('   ## Task\r\nbody\r\n')).toBe('   ## TODO Task\r\nbody\r\n')
-    expect(cycle('## TODO Task ##\r\n')).toBe('## DONE Task ##\r\n')
-    expect(cycle('## DONE Task ##\r\n')).toBe('## Task ##\r\n')
+    expect(toggle('   ## Task\r\nbody\r\n')).toBe('   ## TODO Task\r\nbody\r\n')
+    expect(toggle('## TODO Task ##\r\n')).toBe('## DONE Task ##\r\n')
+    expect(toggle('## DONE Task ##\r\n')).toBe('## TODO Task ##\r\n')
   })
 
   it('uses the title position, not a naive space split', () => {
-    expect(cycle('## TODO   Spaced title\n')).toBe('## DONE   Spaced title\n')
-    expect(cycle('## DONE   Spaced title\n')).toBe('## Spaced title\n')
+    expect(toggle('## TODO   Spaced title\n')).toBe('## DONE   Spaced title\n')
+    expect(toggle('## DONE   Spaced title\n')).toBe('## TODO   Spaced title\n')
   })
 
   it('does nothing before the first heading', () => {
     const source = 'preamble\n## TODO Task\n'
-    expect(cycleState(source, 2)).toBeNull()
+    expect(toggleState(source, 2)).toBeNull()
   })
 
-  it('keeps a hashes-only heading valid through the full cycle', () => {
-    const todo = cycle('##\nbody\n')
+  it('keeps a hashes-only heading valid through TODO ↔ DONE', () => {
+    const todo = toggle('##\nbody\n')
     expect(todo).toBe('## TODO\nbody\n')
     expect(outlineHeadings(todo)).toHaveLength(1)
 
-    const done = cycle(todo)
+    const done = toggle(todo)
     expect(done).toBe('## DONE\nbody\n')
     expect(outlineHeadings(done)).toHaveLength(1)
 
-    const none = cycle(done)
-    expect(none).toBe('##\nbody\n')
-    expect(outlineHeadings(none)).toHaveLength(1)
+    expect(toggle(done)).toBe(todo)
+    expect(outlineHeadings(toggle(done))).toHaveLength(1)
   })
 
   it('inserts a trailing space after TODO on a fresh empty heading like "## "', () => {
-    expect(cycle('## ')).toBe('## TODO ')
-  })
-})
-
-describe('toggleState', () => {
-  it('toggles TODO ↔ DONE without stripping the State to none', () => {
-    const todo = '## TODO Renew\nbody\n'
-    const done = applied(todo, toggleState(todo, 0))
-    expect(done).toBe('## DONE Renew\nbody\n')
-    expect(applied(done, toggleState(done, 0))).toBe(todo)
+    const todo = toggle('## ')
+    expect(todo).toBe('## TODO ')
+    expect(toggle(todo)).toBe('## DONE ')
   })
 })
 
@@ -114,11 +109,45 @@ describe('setDeadline', () => {
     )
   })
 
+  it('promotes a stateless heading when updating an existing deadline', () => {
+    const source = '## Task\ndeadline:: 2026-01-01\nbody\n'
+    expect(applied(source, setDeadline(source, 0, '2026-12-01'))).toBe(
+      '## TODO Task\ndeadline:: 2026-12-01\nbody\n'
+    )
+  })
+
+  it('promotes a stateless heading even when the existing deadline value is unchanged', () => {
+    const source = '## Task\ndeadline:: 2026-12-01\nbody\n'
+    expect(applied(source, setDeadline(source, 0, '2026-12-01'))).toBe(
+      '## TODO Task\ndeadline:: 2026-12-01\nbody\n'
+    )
+  })
+
   it('keeps an existing DONE State when adding a deadline', () => {
     const source = '## DONE Task\nbody\n'
     expect(applied(source, setDeadline(source, 0, '2026-12-01'))).toBe(
       '## DONE Task\ndeadline:: 2026-12-01\nbody\n'
     )
+  })
+
+  it('keeps an existing TODO or DONE State when updating a deadline', () => {
+    const todo = '## TODO Task\ndeadline:: 2026-01-01\nbody\n'
+    expect(applied(todo, setDeadline(todo, 0, '2026-12-01'))).toBe(
+      '## TODO Task\ndeadline:: 2026-12-01\nbody\n'
+    )
+
+    const done = '## DONE Task\ndeadline:: 2026-01-01\nbody\n'
+    expect(applied(done, setDeadline(done, 0, '2026-12-01'))).toBe(
+      '## DONE Task\ndeadline:: 2026-12-01\nbody\n'
+    )
+  })
+
+  it('reports an unchanged deadline on a Task as a no-op', () => {
+    const todo = '## TODO Task\ndeadline:: 2026-12-01\nbody\n'
+    expect(setDeadline(todo, 0, '2026-12-01')).toMatchObject({ kind: 'noop' })
+
+    const done = '## DONE Task\ndeadline:: 2026-12-01\nbody\n'
+    expect(setDeadline(done, 0, '2026-12-01')).toMatchObject({ kind: 'noop' })
   })
 
   it('joins the end of an existing property block', () => {
@@ -131,18 +160,26 @@ describe('setDeadline', () => {
   it('updates an existing deadline in place, keeping its separator and State', () => {
     const source = '## Task\ndeadline::someday\nbody\n'
     expect(applied(source, setDeadline(source, after(source, '## Task'), '2026-12-01'))).toBe(
-      '## Task\ndeadline::2026-12-01\nbody\n'
+      '## TODO Task\ndeadline::2026-12-01\nbody\n'
     )
 
     const simple = '## Task\ndeadline:: 2026-01-01\nbody\n'
     expect(applied(simple, setDeadline(simple, 0, '2026-12-01'))).toBe(
-      '## Task\ndeadline:: 2026-12-01\nbody\n'
+      '## TODO Task\ndeadline:: 2026-12-01\nbody\n'
     )
   })
 
   it('clears the deadline line and leaves the rest alone', () => {
     const source = '## Task\nid:: 7f3c1e2a\ndeadline:: 2026-12-01\nbody\n'
     expect(applied(source, setDeadline(source, 0, null))).toBe('## Task\nid:: 7f3c1e2a\nbody\n')
+  })
+
+  it('never adds or strips a State when clearing a deadline', () => {
+    const todo = '## TODO Task\ndeadline:: 2026-12-01\nbody\n'
+    expect(applied(todo, setDeadline(todo, 0, null))).toBe('## TODO Task\nbody\n')
+
+    const done = '## DONE Task\ndeadline:: 2026-12-01\nbody\n'
+    expect(applied(done, setDeadline(done, 0, null))).toBe('## DONE Task\nbody\n')
   })
 
   it('reports a clear with no deadline as a no-op without touching the file', () => {

@@ -22,8 +22,8 @@ import type {
 import {
   buildAgenda,
   toggleAgendaRowState,
+  type Agenda,
   type AgendaRow,
-  type AgendaSection,
   type AgendaSourceNode
 } from '../../shared/agenda'
 import {
@@ -56,8 +56,8 @@ export interface NavigatorOptions {
   backlinks: BacklinksPanel
   initialPrefs: UiPrefs
   onBackAvailability: (canGoBack: boolean) => void
-  /** The Agenda opened with these sections, or closed with null. */
-  onAgenda: (sections: readonly AgendaSection[] | null) => void
+  /** The Agenda opened with its active and settled rows, or closed with null. */
+  onAgenda: (agenda: Agenda | null) => void
 }
 
 export interface Navigator {
@@ -342,12 +342,12 @@ export function createNavigator(options: NavigatorOptions): Navigator {
       }))
   }
 
-  async function loadAgendaSections(): Promise<readonly AgendaSection[]> {
+  async function loadAgenda(): Promise<Agenda> {
     try {
-      return buildAgenda(agendaSources(await api.switcherItems())).sections
+      return buildAgenda(agendaSources(await api.switcherItems()))
     } catch {
       reveal.flash('Could not read the Workspace.')
-      return []
+      return { sections: [], rows: [], done: [] }
     }
   }
 
@@ -499,7 +499,7 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     if (!(await flushCurrent())) return
 
     if (agendaOpen) {
-      options.onAgenda(await loadAgendaSections())
+      options.onAgenda(await loadAgenda())
       return
     }
 
@@ -510,8 +510,8 @@ export function createNavigator(options: NavigatorOptions): Navigator {
 
       agendaOpen = true
       await refreshDocuments()
-      const sections = await loadAgendaSections()
-      options.onAgenda(sections)
+      const agenda = await loadAgenda()
+      options.onAgenda(agenda)
       syncChrome()
     } finally {
       switching = false
@@ -569,7 +569,7 @@ export function createNavigator(options: NavigatorOptions): Navigator {
   }
 
   async function toggleAgendaState(row: AgendaRow): Promise<void> {
-    if (row.state === 'DONE' || switching) return
+    if (switching) return
 
     switching = true
     try {
@@ -580,7 +580,7 @@ export function createNavigator(options: NavigatorOptions): Navigator {
       const nextBody = toggleAgendaRowState(split.body, row.offset)
       if (nextBody === null) {
         reveal.flash('That Task is no longer in the file.')
-        options.onAgenda(await loadAgendaSections())
+        options.onAgenda(await loadAgenda())
         return
       }
 
@@ -588,7 +588,7 @@ export function createNavigator(options: NavigatorOptions): Navigator {
       const result = await api.write(row.documentPath, nextText, stampOf(snapshot))
       if (result.kind === 'conflict') {
         reveal.flash('That Document changed on disk. Reopen the Agenda.')
-        options.onAgenda(await loadAgendaSections())
+        options.onAgenda(await loadAgenda())
         return
       }
 
@@ -602,9 +602,9 @@ export function createNavigator(options: NavigatorOptions): Navigator {
       }
 
       await refreshDocuments()
-      options.onAgenda(await loadAgendaSections())
+      options.onAgenda(await loadAgenda())
     } catch (error) {
-      reveal.flash(`Could not mark that Task DONE — ${reasonOf(error)}`)
+      reveal.flash(`Could not update that Task — ${reasonOf(error)}`)
     } finally {
       switching = false
     }
@@ -854,10 +854,10 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     try {
       if (entry.agenda === true) {
         agendaOpen = true
-        const sections = await loadAgendaSections()
+        const agenda = await loadAgenda()
         await refreshDocuments()
         syncChrome()
-        options.onAgenda(sections)
+        options.onAgenda(agenda)
         return
       }
 

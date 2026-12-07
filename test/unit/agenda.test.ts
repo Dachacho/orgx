@@ -61,15 +61,52 @@ describe('buildAgenda', () => {
     expect(sectionKeys([])).toEqual([])
   })
 
-  it('excludes DONE Tasks everywhere, including broken deadlines', () => {
-    expect(
-      sectionKeys([
-        node({ state: 'DONE', deadline: '2026-12-01' }),
-        node({ state: 'DONE', deadline: '2026-12-07' }),
-        node({ state: 'DONE' }),
-        node({ state: 'DONE', deadline: 'someday' })
-      ])
-    ).toEqual([])
+  it('excludes DONE Tasks from every active section and keeps them in done', () => {
+    const agenda = buildAgenda(
+      [
+        node({ state: 'DONE', title: 'Done overdue', deadline: '2026-12-01', line: 0, offset: 0 }),
+        node({ state: 'DONE', title: 'Done today', deadline: '2026-12-07', line: 10, offset: 10 }),
+        node({ state: 'DONE', title: 'Done undated', line: 20, offset: 20 }),
+        node({ state: 'DONE', title: 'Done broken', deadline: 'someday', line: 30, offset: 30 })
+      ],
+      monday
+    )
+
+    expect(agenda.sections).toEqual([])
+    expect(agenda.rows).toEqual([])
+    expect(agenda.done.map((row) => row.title)).toEqual([
+      'Done today',
+      'Done overdue',
+      'Done undated',
+      'Done broken'
+    ])
+    expect(agenda.done.every((row) => row.state === 'DONE')).toBe(true)
+  })
+
+  it('orders done Tasks by most recent deadline first, with undated ones last', () => {
+    const agenda = buildAgenda(
+      [
+        node({ state: 'DONE', title: 'Undated', line: 30, offset: 300 }),
+        node({ state: 'DONE', title: 'Old', deadline: '2026-11-01', line: 10, offset: 100 }),
+        node({ state: 'DONE', title: 'Recent', deadline: '2026-12-06', line: 20, offset: 200 })
+      ],
+      monday
+    )
+
+    expect(agenda.done.map((row) => row.title)).toEqual(['Recent', 'Old', 'Undated'])
+  })
+
+  it('keeps active rows completely free of DONE Tasks', () => {
+    const agenda = buildAgenda(
+      [
+        node({ state: 'TODO', title: 'Open', deadline: '2026-12-07', offset: 0 }),
+        node({ state: 'DONE', title: 'Settled', deadline: '2026-12-07', offset: 10 })
+      ],
+      monday
+    )
+
+    expect(agenda.rows.map((row) => row.title)).toEqual(['Open'])
+    expect(agenda.done.map((row) => row.title)).toEqual(['Settled'])
   })
 
   it('shows dated Nodes without a State under their date section', () => {
@@ -242,5 +279,24 @@ describe('toggleAgendaRowState', () => {
     const todo = toggleAgendaRowState(stateless, 0)
     expect(todo).toBe('## TODO buy milk\ndeadline:: 2026-12-10\n')
     expect(toggleAgendaRowState(todo!, 0)).toBe('## DONE buy milk\ndeadline:: 2026-12-10\n')
+  })
+
+  it('reopens a DONE Task to TODO and preserves every other byte', () => {
+    const source = '# DONE Renew\r\nid:: 7f3c\r\ndeadline:: 2026-12-01\r\nbody\r\n## Child\n'
+    expect(toggleAgendaRowState(source, 0)).toBe(
+      '# TODO Renew\r\nid:: 7f3c\r\ndeadline:: 2026-12-01\r\nbody\r\n## Child\n'
+    )
+  })
+
+  it('finds the heading that contains the offset', () => {
+    const source = '# Parent\n## DONE Child\ndeadline:: 2026-12-10\nbody\n'
+    const offset = source.indexOf('## DONE')
+    expect(toggleAgendaRowState(source, offset + 3)).toBe(
+      '# Parent\n## TODO Child\ndeadline:: 2026-12-10\nbody\n'
+    )
+  })
+
+  it('does nothing when the Node is missing', () => {
+    expect(toggleAgendaRowState('## TODO Gone\n', 999)).toBeNull()
   })
 })
