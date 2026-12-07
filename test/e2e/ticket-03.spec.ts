@@ -202,7 +202,7 @@ test('the reveal line exists before the app is ready and cannot be dismissed', a
   await expect(reveal).toBeVisible()
   await expect(reveal).toContainText('Switch')
   await expect(reveal).toContainText('Search')
-  await expect(reveal).toContainText('New')
+  await expect(reveal).toContainText('Agenda')
   await expect(reveal).toContainText('Sidebar')
   await expect(reveal).toHaveAttribute('data-reveal-context', 'outline')
 

@@ -395,3 +395,29 @@ test('Backspace from the new body line returns to the heading without revealing 
 
   await app.close()
 })
+
+test('clicking inside the inline deadline input and moving with arrow keys edits cleanly without losing focus', async () => {
+  const box = harness()
+  boxes.push(box)
+  const source = '## TODO buy milk\ndeadline:: 2026-12-08\n'
+  const { app, window } = await start(box, source)
+
+  await window.locator('#editor .deadline-chip').click()
+  const input = window.locator('#editor .deadline-input-field')
+  await expect(input).toBeVisible()
+  await expect(input).toBeFocused()
+
+  // Type a date, click inside the field, move left with arrows and edit mid-string.
+  await input.fill('2026-12-09')
+  await input.click()
+  await expect(input).toBeFocused()
+  await window.keyboard.press('ArrowLeft')
+  await window.keyboard.press('Backspace')
+  await window.keyboard.type('1')
+  await window.keyboard.press('Enter')
+
+  await expect.poll(() => file(box)).toBe('## TODO buy milk\ndeadline:: 2026-12-19\n')
+  await expect(window.locator('#editor .deadline-chip')).toHaveText('Dec 19')
+
+  await app.close()
+})

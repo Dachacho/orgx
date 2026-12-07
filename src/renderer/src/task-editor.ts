@@ -233,6 +233,10 @@ class StateBadgeWidget extends WidgetType {
 
     return badge
   }
+
+  ignoreEvent(): boolean {
+    return true
+  }
 }
 
 class DeadlineChipWidget extends WidgetType {
@@ -272,6 +276,10 @@ class DeadlineChipWidget extends WidgetType {
     })
 
     return chip
+  }
+
+  ignoreEvent(): boolean {
+    return true
   }
 }
 
@@ -318,7 +326,14 @@ class DeadlineInputWidget extends WidgetType {
       if (refocus) view.focus()
     }
 
-    input.addEventListener('mousedown', (event) => event.stopPropagation())
+    wrapper.addEventListener('mousedown', (event) => {
+      event.stopPropagation()
+      if (event.target !== input) {
+        event.preventDefault()
+        input.focus()
+      }
+    })
+    wrapper.addEventListener('click', (event) => event.stopPropagation())
     input.addEventListener('keydown', (event) => {
       event.stopPropagation()
 
@@ -344,14 +359,19 @@ class DeadlineInputWidget extends WidgetType {
       close(staysInEditor)
     })
 
-    input.addEventListener('focus', () => input.select())
-
     wrapper.append(label, input)
-    // The widget is inserted while CodeMirror is measuring; focus after it has
-    // been placed in the document so the inline input is immediately live.
-    window.requestAnimationFrame(() => input.focus())
+    // The widget is inserted while CodeMirror is measuring; focus and select
+    // once after mount (never on subsequent clicks inside the input).
+    window.requestAnimationFrame(() => {
+      input.focus()
+      input.select()
+    })
 
     return wrapper
+  }
+
+  ignoreEvent(): boolean {
+    return true
   }
 }
 

@@ -12,7 +12,7 @@ const commandKey = navigator.userAgent.includes('Mac') ? '⌘' : 'Ctrl'
 export const NAVIGATION_COMMANDS: readonly RevealCommand[] = [
   { id: 'switch', keys: [commandKey, 'K'], label: 'Switch' },
   { id: 'search', keys: [commandKey, 'F'], label: 'Search' },
-  { id: 'new-document', keys: [commandKey, '⇧', 'N'], label: 'New' },
+  { id: 'agenda', keys: [commandKey, '⇧', 'A'], label: 'Agenda' },
   { id: 'sidebar', keys: [commandKey, '\\'], label: 'Sidebar' }
 ]
 

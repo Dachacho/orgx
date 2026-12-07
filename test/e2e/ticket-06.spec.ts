@@ -478,7 +478,7 @@ test('the Reveal line stays calm, shows four hints and clears notices on time', 
   const reveal = window.locator('#reveal')
   await expect(reveal).toContainText('Switch')
   await expect(reveal).toContainText('Search')
-  await expect(reveal).toContainText('New')
+  await expect(reveal).toContainText('Agenda')
   await expect(reveal).toContainText('Sidebar')
   await expect(reveal).not.toContainText('Fold')
   await expect(reveal).not.toContainText('Demote')

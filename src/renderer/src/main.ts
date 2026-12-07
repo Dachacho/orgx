@@ -162,6 +162,7 @@ async function start(): Promise<void> {
         openItem: (item) => void currentNavigator.openItem(item),
         createDocument: (query) => void currentNavigator.createAndOpen(query),
         openToday: () => void currentNavigator.openToday(),
+        openAgenda: () => void currentNavigator.openAgenda(),
         newDocument: () => void currentNavigator.createDraft(),
         openSearch: () => openSearch(),
         toggleSidebar: () => currentNavigator.toggleSidebar()
@@ -185,8 +186,9 @@ async function start(): Promise<void> {
     if (overlay.isOpen()) return
 
     const mod = isMac ? event.metaKey : event.ctrlKey
+    const key = event.key.toLowerCase()
 
-    if (mod && event.shiftKey && event.key.toLowerCase() === 'a') {
+    if (mod && event.shiftKey && (key === 'a' || event.code === 'KeyA')) {
       event.preventDefault()
       void currentNavigator.openAgenda()
       return
@@ -198,38 +200,38 @@ async function start(): Promise<void> {
         return
       }
 
-      if (mod && event.key === '[') {
+      if (mod && (event.key === '[' || event.code === 'BracketLeft')) {
         event.preventDefault()
         void currentNavigator.closeAgenda()
         return
       }
     }
 
-    if (mod && !event.altKey && event.key.toLowerCase() === 'k') {
+    if (mod && !event.altKey && (key === 'k' || event.code === 'KeyK')) {
       event.preventDefault()
       openSwitcher()
       return
     }
 
-    if (mod && !event.altKey && event.key.toLowerCase() === 'f') {
+    if (mod && !event.altKey && (key === 'f' || event.code === 'KeyF')) {
       event.preventDefault()
       openSearch()
       return
     }
 
-    if (mod && event.shiftKey && event.key.toLowerCase() === 'n') {
+    if (mod && event.shiftKey && (key === 'n' || event.code === 'KeyN')) {
       event.preventDefault()
       void currentNavigator.createDraft()
       return
     }
 
-    if (mod && !event.shiftKey && event.key === '\\') {
+    if (mod && !event.shiftKey && (event.key === '\\' || event.code === 'Backslash')) {
       event.preventDefault()
       currentNavigator.toggleSidebar()
       return
     }
 
-    if (mod && event.key === '[') {
+    if (mod && (event.key === '[' || event.code === 'BracketLeft')) {
       event.preventDefault()
       void currentNavigator.back()
       return
