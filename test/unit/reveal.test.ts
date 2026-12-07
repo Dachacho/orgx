@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /// <reference lib="dom" />
 
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   RevealLine,
   revealZoneOf,
@@ -21,6 +21,7 @@ let line: RevealLine | null = null
 afterEach(() => {
   line?.destroy()
   line = null
+  vi.useRealTimers()
   document.body.replaceChildren()
 })
 
@@ -97,5 +98,35 @@ describe('RevealLine', () => {
     expect(revealZoneOf(nested)).toBe('overlay')
     expect(revealZoneOf(document.body)).toBeNull()
     expect(revealZoneOf(null)).toBeNull()
+  })
+
+  it('explains a no-op in one line without dropping the commands', () => {
+    const { element } = mount()
+
+    line?.flash('Already first among its siblings — nothing to nest under.')
+
+    expect(element.textContent).toContain('Already first among its siblings')
+    expect(element.querySelectorAll('[data-command]')).toHaveLength(2)
+  })
+
+  it('clears the explanation when focus moves to another context', () => {
+    const { element, overlay } = mount()
+    line?.flash('A one-line explanation')
+
+    focusIn(overlay)
+
+    expect(element.textContent).not.toContain('A one-line explanation')
+    expect(element.textContent).toContain('Close')
+  })
+
+  it('clears the explanation after a few seconds', () => {
+    const { element } = mount()
+    vi.useFakeTimers()
+    line?.flash('A one-line explanation')
+
+    vi.advanceTimersByTime(5000)
+
+    expect(element.textContent).not.toContain('A one-line explanation')
+    expect(element.textContent).toContain('Fold')
   })
 })

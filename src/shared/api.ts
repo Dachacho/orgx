@@ -13,6 +13,12 @@ export interface OrgxApi {
   bootstrap(): Promise<BootstrapState>
   write(text: string): Promise<void>
   editable(): void
+  /** The last undo snapshot for the open document, if there is one. */
+  loadUndo(): Promise<unknown>
+  /** Store the undo snapshot without waiting for the write. */
+  saveUndo(snapshot: unknown): void
+  /** Store the undo snapshot before the window goes away. */
+  flushUndo(snapshot: unknown): void
 }
 
 /**
@@ -51,5 +57,7 @@ export const IPC = {
   launch: 'app:launch',
   bootstrap: 'app:bootstrap',
   write: 'doc:write',
-  editable: 'renderer:editable'
+  editable: 'renderer:editable',
+  undoLoad: 'undo:load',
+  undoSave: 'undo:save'
 } as const

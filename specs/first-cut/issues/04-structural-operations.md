@@ -1,6 +1,6 @@
 # Structural operations and undo
 
-Status: ready-for-agent
+Status: done
 Depends on: 03
 
 ## What
@@ -21,3 +21,52 @@ Hierarchy is the thing being edited. If structural edits feel unreliable, the ap
 - Every structural operation is a single undo step, including its property lines and body.
 - Undo history survives quit and relaunch for the documents touched in that session, and is cleared deliberately, never by accident.
 - Structural operations on a folded subtree keep it folded.
+
+## Comments
+
+**Done** — `src/renderer/src/structure.ts` holds the pure structural operations,
+`editor.ts` binds them to the editor and restores folds, and undo persistence
+lives in `undo.ts` (renderer), `undo.ts` (main) and ADR 0005. The reveal line now
+lists the actions this ticket adds, and a no-op puts its one-line reason there.
+
+Evidence, criterion by criterion:
+
+- `Enter` on a heading, a body split at the caret, and `Enter` at the end of a
+  body — `test/unit/structure.test.ts` covers the pure edit and caret for a
+  heading with a subtree, the end of a body and the middle of a body; the three
+  matching E2E tests assert the file. A new heading is inserted after the whole
+  subtree, so a heading's body and children stay its own. `Shift+Enter` remains
+  the soft break; the E2E typing helper now uses it so a heading and its body
+  are one Node.
+- `Tab` / `Shift+Tab` — the unit tests demote every heading in a subtree and
+  promote a middle child to after the parent's whole subtree, so the siblings it
+  sat among stay with the parent. The E2E test does both on one Node.
+- `Alt+Up` / `Alt+Down` — unit tests reorder with the subtree attached, and an
+  E2E test moves `B` above `A` and back. Boundaries are a no-op with a reason in
+  the reveal line.
+- demoting the first child — a unit test asserts the no-op and the message; the
+  E2E test presses `Tab` on `## Child` and finds "first among its siblings" in
+  `#reveal`, with the commands still visible. Demoting past six levels is also a
+  no-op with its own line.
+- a single undo step — every operation is one transaction with all of its
+  changes, annotated `isolateHistory.of('full')` so two quick operations cannot
+  merge. One E2E test demotes a Node with `id::`, `deadline::` and a body, then
+  undoes once and checks every byte; another performs two demotions and proves
+  the first undo reverses only the second.
+- surviving quit and relaunch — the editor's serialized history is saved per
+  Document in `userData/undo`, keyed by the Document's absolute path (ADR 0005).
+  The E2E test demotes, closes the app, reopens it and undoes the previous
+  session's edit. A snapshot is restored only when its buffer is byte-identical
+  to the file; a mismatch is ignored rather than applied to different bytes.
+  Nothing clears history on save, fold, focus or quit; the only removal is the
+  100-document retention sweep at startup.
+- folded subtrees — the E2E test folds a Node with a body and child, moves it,
+  and asserts the marker is still folded and the hidden lines still hidden.
+  Moves replace the bytes around a fold, so `editor.ts` records the folded
+  headings, uses the operation's heading order to find the same Node afterwards,
+  and re-applies the fold. Level-only edits map through CodeMirror as before.
+
+The reveal line keeps `Fold` and `Unfold` and gains `New sibling`, `Soft break`,
+`Demote`, `Promote`, `Move up`, `Move down`, `Undo` and `Redo`; ticket 03's E2E
+test no longer asserts that `Undo` is absent.
+

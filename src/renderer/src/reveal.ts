@@ -54,6 +54,9 @@ function renderCommand(command: RevealCommand, index: number): HTMLElement[] {
  * declares its zone, so an overlay can take the line over and hand it back.
  */
 export class RevealLine {
+  private message: HTMLElement | null = null
+  private messageTimer: ReturnType<typeof setTimeout> | null = null
+
   private readonly handleFocusIn = (event: FocusEvent): void => {
     const zone = revealZoneOf(event.target)
     if (zone !== null && this.contexts[zone] !== undefined) this.show(zone)
@@ -74,13 +77,40 @@ export class RevealLine {
     const commands = this.contexts[context]
     if (commands === undefined) return
 
+    this.clearMessage()
     this.element.dataset.revealContext = context
     this.element.replaceChildren(
       ...commands.flatMap((command, index) => renderCommand(command, index))
     )
   }
 
+  /**
+   * Say why a command did nothing. The explanation sits in front of the
+   * commands and clears itself, or as soon as the line changes context.
+   */
+  flash(text: string): void {
+    this.clearMessage()
+
+    const message = document.createElement('span')
+    message.className = 'reveal-message'
+    message.setAttribute('role', 'status')
+    message.textContent = text
+    this.element.prepend(message)
+    this.message = message
+    this.messageTimer = setTimeout(() => this.clearMessage(), 4000)
+  }
+
+  private clearMessage(): void {
+    if (this.messageTimer !== null) {
+      clearTimeout(this.messageTimer)
+      this.messageTimer = null
+    }
+    this.message?.remove()
+    this.message = null
+  }
+
   destroy(): void {
+    this.clearMessage()
     document.removeEventListener('focusin', this.handleFocusIn)
   }
 }

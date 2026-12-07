@@ -2,7 +2,11 @@ import type { BootstrapState, OrgxApi } from '../../shared/api'
 import { REVEAL_CONTEXTS } from './commands'
 import { createOutlineEditor } from './editor'
 import { RevealLine } from './reveal'
+import type { UndoSnapshot } from './undo'
 import './style.css'
+
+/** How long edits can pile up before the undo snapshot is written. */
+const UNDO_SAVE_DELAY = 300
 
 const editorElement = document.querySelector('#editor')
 const noticeElement = document.querySelector('#notice')
@@ -44,14 +48,58 @@ async function start(): Promise<void> {
   }
 
   const state: BootstrapState = await api.bootstrap()
+
+  let restoredUndo: unknown = null
+  try {
+    restoredUndo = await api.loadUndo()
+  } catch {
+    // A corrupt undo file is not a reason to fail to start. The document is
+    // still the source of truth; the next edit writes a fresh undo snapshot.
+    restoredUndo = null
+  }
+
+  let latestUndo: UndoSnapshot | null = null
+  let pendingUndo: UndoSnapshot | null = null
+  let undoTimer: ReturnType<typeof setTimeout> | null = null
+
+  const persistUndo = (snapshot: UndoSnapshot): void => {
+    latestUndo = snapshot
+    pendingUndo = snapshot
+    if (undoTimer !== null) return
+    undoTimer = setTimeout(() => {
+      undoTimer = null
+      if (pendingUndo === null) return
+      api.saveUndo(pendingUndo)
+      pendingUndo = null
+    }, UNDO_SAVE_DELAY)
+  }
+
+  const flushUndo = (): void => {
+    if (undoTimer !== null) {
+      clearTimeout(undoTimer)
+      undoTimer = null
+    }
+    // Even if the debounced send already left, write the last snapshot
+    // synchronously so a close cannot drop the newest undo step.
+    if (latestUndo === null) return
+    api.flushUndo(latestUndo)
+    pendingUndo = null
+  }
+
+  window.addEventListener('pagehide', flushUndo)
+  window.addEventListener('beforeunload', flushUndo)
+
   const editor = createOutlineEditor({
     parent: editorParent,
     doc: state.text,
+    history: restoredUndo,
     onDocChange: (text) => {
       // Naive on purpose: ticket 05 replaces this with debounced atomic saves.
       // Ticket 01 only owes the file's existence: it appears on the first keystroke.
       void api.write(text)
-    }
+    },
+    onHistoryChange: persistUndo,
+    onNotice: (message) => reveal.flash(message)
   })
 
   reveal.start()

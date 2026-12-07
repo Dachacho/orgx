@@ -15,6 +15,13 @@ const api: OrgxApi = {
   write: (text: string): Promise<void> => ipcRenderer.invoke(IPC.write, text),
   editable: (): void => {
     ipcRenderer.send(IPC.editable)
+  },
+  loadUndo: (): Promise<unknown> => ipcRenderer.invoke(IPC.undoLoad),
+  saveUndo: (snapshot: unknown): void => {
+    ipcRenderer.send(IPC.undoSave, snapshot)
+  },
+  flushUndo: (snapshot: unknown): void => {
+    ipcRenderer.sendSync(IPC.undoSave, snapshot)
   }
 }
 

@@ -5,8 +5,16 @@ import type { RevealContexts, RevealCommand } from './reveal'
  * a promise that its key works, so it is listed only after its ticket lands.
  */
 export const OUTLINE_COMMANDS: readonly RevealCommand[] = [
+  { id: 'new-sibling', keys: ['Enter'], label: 'New sibling' },
+  { id: 'soft-break', keys: ['Shift', 'Enter'], label: 'Soft break' },
+  { id: 'demote', keys: ['Tab'], label: 'Demote' },
+  { id: 'promote', keys: ['Shift', 'Tab'], label: 'Promote' },
+  { id: 'move-up', keys: ['Alt', '↑'], label: 'Move up' },
+  { id: 'move-down', keys: ['Alt', '↓'], label: 'Move down' },
   { id: 'fold', keys: ['Alt', '←'], label: 'Fold' },
-  { id: 'unfold', keys: ['Alt', '→'], label: 'Unfold' }
+  { id: 'unfold', keys: ['Alt', '→'], label: 'Unfold' },
+  { id: 'undo', keys: ['⌘', 'Z'], label: 'Undo' },
+  { id: 'redo', keys: ['⌘', '⇧', 'Z'], label: 'Redo' }
 ]
 
 export const REVEAL_CONTEXTS: RevealContexts = {

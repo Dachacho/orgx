@@ -202,7 +202,6 @@ test('the reveal line exists before the app is ready and cannot be dismissed', a
   await expect(reveal).toBeVisible()
   await expect(reveal).toContainText('Fold')
   await expect(reveal).toContainText('Unfold')
-  await expect(reveal).not.toContainText('Undo')
   await expect(reveal).toHaveAttribute('data-reveal-context', 'outline')
 
   await window.keyboard.press('Escape')
