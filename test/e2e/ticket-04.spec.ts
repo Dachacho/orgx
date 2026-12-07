@@ -144,19 +144,18 @@ test('demoting the first child says why in the reveal line', async () => {
   await app.close()
 })
 
-test('Alt+Up and Alt+Down reorder a Node among its siblings with its subtree', async () => {
+test('keyboard reorder is not available yet and does not move a line', async () => {
   const box = harness()
   boxes.push(box)
-  const source = '# A\na body\n## A child\n# B\nb body\n'
+  const source = '# A\na body\n# B\nb body\n'
 
   const { app, window } = await start(box, source)
 
   await line(window, '# B').click()
   await window.keyboard.press('Alt+ArrowUp')
-  await expect.poll(() => file(box)).toBe('# B\nb body\n# A\na body\n## A child\n')
 
-  await window.keyboard.press('Alt+ArrowDown')
-  await expect.poll(() => file(box)).toBe(source)
+  await expect(window.locator('#reveal')).toContainText(/keyboard reorder is not in this cut/i)
+  expect(file(box)).toBe(source)
 
   await app.close()
 })
@@ -230,24 +229,28 @@ test('undo history survives quit and relaunch for the document', async () => {
   await second.app.close()
 })
 
-test('a folded subtree stays folded when it is moved', async () => {
+test('a folded subtree stays folded when it is promoted past a sibling', async () => {
   const box = harness()
   boxes.push(box)
-  const source = '# A\n# B\nb body\n## B child\n# C\n'
+  const source = '# A\n## B\nb body\n### B child\n## D\nd body\n# C\n'
 
   const { app, window } = await start(box, source)
 
-  // Only B has a subtree here; A and C have no body and no children.
-  await expect(window.locator(markers)).toHaveCount(1)
-  await marker(window, 0).click()
-  await expect(marker(window, 0)).toHaveAttribute('data-folded', 'true')
+  // A, B and D have something beneath them; B is the second marker.
+  await expect(window.locator(markers)).toHaveCount(3)
+  await marker(window, 1).click()
+  await expect(marker(window, 1)).toHaveAttribute('data-folded', 'true')
   await expect.poll(() => editorText(window)).not.toContain('b body')
 
-  await window.locator('#editor .cm-line').filter({ hasText: /^# B/ }).click({ position: { x: 4, y: 8 } })
-  await window.keyboard.press('Alt+ArrowUp')
+  await window.locator('#editor .cm-line').filter({ hasText: /^## B/ }).click({ position: { x: 4, y: 8 } })
+  await window.keyboard.press('Shift+Tab')
 
-  await expect.poll(() => file(box)).toBe('# B\nb body\n## B child\n# A\n# C\n')
-  await expect(marker(window, 0)).toHaveAttribute('data-folded', 'true')
+  await expect
+    .poll(() => file(box))
+    .toBe('# A\n## D\nd body\n# B\nb body\n## B child\n# C\n')
+
+  // B moved below D; its marker is now third (A, D, B, C).
+  await expect(marker(window, 2)).toHaveAttribute('data-folded', 'true')
   expect(await editorText(window)).not.toContain('b body')
   expect(await editorText(window)).not.toContain('## B child')
 

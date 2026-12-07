@@ -10,8 +10,6 @@ export const OUTLINE_COMMANDS: readonly RevealCommand[] = [
   { id: 'new-sibling', keys: ['Alt', 'Enter'], label: 'New sibling' },
   { id: 'demote', keys: ['Tab'], label: 'Demote' },
   { id: 'promote', keys: ['Shift', 'Tab'], label: 'Promote' },
-  { id: 'move-up', keys: ['Alt', '↑'], label: 'Move up' },
-  { id: 'move-down', keys: ['Alt', '↓'], label: 'Move down' },
   { id: 'fold', keys: ['Alt', '←'], label: 'Fold' },
   { id: 'unfold', keys: ['Alt', '→'], label: 'Unfold' },
   { id: 'undo', keys: [commandKey, 'Z'], label: 'Undo' },

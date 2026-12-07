@@ -89,19 +89,6 @@ function previousSibling(outline: Outline, index: number): number {
   return -1
 }
 
-/** The next Node of the same level under the same parent, or -1. */
-function nextSibling(outline: Outline, index: number): number {
-  const level = outline.headings[index]!.level
-
-  for (let cursor = index + 1; cursor < outline.headings.length; cursor += 1) {
-    const candidate = outline.headings[cursor]!.level
-    if (candidate < level) return -1
-    if (candidate === level) return cursor
-  }
-
-  return -1
-}
-
 /** The nearest ancestor, or -1 for a top-level Node. */
 function parentOf(outline: Outline, index: number): number {
   const level = outline.headings[index]!.level
@@ -321,64 +308,3 @@ export function promoteNode(source: string, position: number): StructuralResult 
   }
 }
 
-export type MoveDirection = 'up' | 'down'
-
-/**
- * Alt+Up / Alt+Down: reorder the Node among its siblings, subtree included,
- * without changing any level.
- */
-export function moveNode(
-  source: string,
-  position: number,
-  direction: MoveDirection
-): StructuralResult {
-  const outline = readOutline(source)
-  const index = nodeIndexAt(outline.headings, position)
-  if (index === -1) return null
-
-  const headings = outline.headings
-  const segments = readSegments(outline)
-
-  const target = direction === 'up' ? previousSibling(outline, index) : nextSibling(outline, index)
-  if (target === -1) {
-    return {
-      kind: 'noop',
-      message:
-        direction === 'up'
-          ? 'Already first among its siblings.'
-          : 'Already last among its siblings.'
-    }
-  }
-
-  const end = outline.subtreeEnd[index]!
-  const targetEnd = outline.subtreeEnd[target]!
-  const order: number[] = []
-
-  if (direction === 'up') {
-    for (let cursor = 0; cursor < target; cursor += 1) order.push(cursor)
-    for (let cursor = index; cursor < end; cursor += 1) order.push(cursor)
-    for (let cursor = target; cursor < targetEnd; cursor += 1) order.push(cursor)
-    for (let cursor = end; cursor < headings.length; cursor += 1) order.push(cursor)
-  } else {
-    for (let cursor = 0; cursor < index; cursor += 1) order.push(cursor)
-    for (let cursor = target; cursor < targetEnd; cursor += 1) order.push(cursor)
-    for (let cursor = index; cursor < end; cursor += 1) order.push(cursor)
-    for (let cursor = targetEnd; cursor < headings.length; cursor += 1) order.push(cursor)
-  }
-
-  const regionStart = direction === 'up' ? segments.start(target) : segments.start(index)
-  const regionEnd = direction === 'up' ? segments.start(end) : segments.start(targetEnd)
-  const replacement =
-    direction === 'up'
-      ? segments.join(index, end) + segments.join(target, targetEnd)
-      : segments.join(target, targetEnd) + segments.join(index, end)
-
-  const newStarts = startsFor(order, segments.text, segments.start(0))
-
-  return {
-    kind: 'edit',
-    changes: [{ from: regionStart, to: regionEnd, insert: replacement }],
-    selection: newStarts[index]! + (position - segments.start(index)),
-    nodeOrder: invertOrder(order)
-  }
-}

@@ -16,7 +16,6 @@ import {
 } from './outline'
 import {
   demoteNode,
-  moveNode,
   newSibling,
   promoteNode,
   type StructuralResult
@@ -107,19 +106,19 @@ function structureKeymap(
     }
   }
 
-  const reorder = (direction: 'up' | 'down') => {
-    return (view: EditorView): boolean => {
-      const result = moveNode(view.state.doc.toString(), view.state.selection.main.head, direction)
-      return applyStructure(view, result, onNotice)
-    }
+  const reorderDeferred = (): boolean => {
+    // The default keymap would move the raw line, which can split a list or a
+    // code fence. Reordering waits for the drag path in ticket 12.
+    onNotice?.('Keyboard reorder is not in this cut yet.')
+    return true
   }
 
   return [
     { key: 'Alt-Enter', run: run(newSibling), preventDefault: true },
     { key: 'Tab', run: run(demoteNode), preventDefault: true },
     { key: 'Shift-Tab', run: run(promoteNode), preventDefault: true },
-    { key: 'Alt-ArrowUp', run: reorder('up'), preventDefault: true },
-    { key: 'Alt-ArrowDown', run: reorder('down'), preventDefault: true }
+    { key: 'Alt-ArrowUp', run: reorderDeferred, preventDefault: true },
+    { key: 'Alt-ArrowDown', run: reorderDeferred, preventDefault: true }
   ]
 }
 

@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import {
   applyEdits,
   demoteNode,
-  moveNode,
   newSibling,
   promoteNode,
   type StructuralResult
@@ -200,57 +199,3 @@ describe('promoteNode', () => {
   })
 })
 
-describe('moveNode', () => {
-  it('moves the whole subtree above the previous sibling', () => {
-    const source = '# A\na\n## A1\na1\n# B\nb\n'
-
-    const { text } = applied(source, moveNode(source, after(source, '# B'), 'up'))
-
-    expect(text).toBe('# B\nb\n# A\na\n## A1\na1\n')
-  })
-
-  it('moves the whole subtree below the next sibling', () => {
-    const source = '# A\na\n# B\nb\n## B1\nb1\n# C\nc\n'
-
-    const { text } = applied(source, moveNode(source, after(source, '# A'), 'down'))
-
-    expect(text).toBe('# B\nb\n## B1\nb1\n# A\na\n# C\nc\n')
-  })
-
-  it('keeps the caret inside the moved Node', () => {
-    const source = '# A\n# B\nb body\n'
-
-    const { text, selection } = applied(source, moveNode(source, after(source, 'b body'), 'up'))
-
-    expect(text).toBe('# B\nb body\n# A\n')
-    expect(text.slice(selection - 6, selection)).toBe('b body')
-  })
-
-  it('moves property lines and body with the Node', () => {
-    const source = '# A\n# B\nid:: 1\ndeadline:: 2026-12-01\nbody\n'
-
-    const { text } = applied(source, moveNode(source, after(source, '# B'), 'up'))
-
-    expect(text).toBe('# B\nid:: 1\ndeadline:: 2026-12-01\nbody\n# A\n')
-  })
-
-  it('explains why the first sibling cannot move up', () => {
-    const source = '# A\n# B\n'
-
-    const result = moveNode(source, after(source, '# A'), 'up')
-
-    expect(result).toMatchObject({ kind: 'noop' })
-    if (result?.kind !== 'noop') throw new Error('expected a no-op')
-    expect(result.message).toMatch(/first among its siblings/i)
-  })
-
-  it('explains why the last sibling cannot move down', () => {
-    const source = '# A\n# B\n'
-
-    const result = moveNode(source, after(source, '# B'), 'down')
-
-    expect(result).toMatchObject({ kind: 'noop' })
-    if (result?.kind !== 'noop') throw new Error('expected a no-op')
-    expect(result.message).toMatch(/last among its siblings/i)
-  })
-})
