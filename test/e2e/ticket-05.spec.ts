@@ -16,9 +16,22 @@ test.afterEach(() => cleanupBoxes(boxes))
 
 const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
 
-function line(window: Page, text: string): Locator {
+/**
+ * The rendered line that starts with `text`. A deadline chip appends its label
+ * to the heading line, so an anchored prefix match is what stays stable.
+ */
+function heading(window: Page, text: string): Locator {
   const escaped = text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  return window.locator('#editor .cm-line').filter({ hasText: new RegExp(`^${escaped}$`) })
+  return window.locator('#editor .cm-line').filter({ hasText: new RegExp(`^${escaped}`) })
+}
+
+async function clickHeading(window: Page, text: string): Promise<void> {
+  // Clicking near the hash rail avoids the chip that may sit at the line's end.
+  await heading(window, text).click({ position: { x: 4, y: 8 } })
+}
+
+function rawDeadlineLine(window: Page): Locator {
+  return window.locator('#editor .cm-line').filter({ hasText: /^deadline::/ })
 }
 
 function file(box: Harness): string {
@@ -50,7 +63,7 @@ test('Ctrl/Cmd+Enter cycles none → TODO → DONE → none without moving the c
 
   const { app, window } = await start(box, source)
 
-  await line(window, '## Renew the domain').click()
+  await clickHeading(window, '## Renew the domain')
   await window.keyboard.press('End')
   await window.keyboard.press(`${mod}+Enter`)
   await expect.poll(() => file(box)).toBe('## TODO Renew the domain\nbody\n')
@@ -75,7 +88,7 @@ test('a State cycle is one undo step', async () => {
 
   const { app, window } = await start(box, source)
 
-  await line(window, '## Renew').click()
+  await clickHeading(window, '## Renew')
   await window.keyboard.press('End')
   await window.keyboard.press(`${mod}+Enter`)
   await expect.poll(() => file(box)).toBe('## TODO Renew\nbody\n')
@@ -116,7 +129,7 @@ test('Ctrl/Cmd+D sets, edits and clears a deadline in place', async () => {
 
   const { app, window } = await start(box, source)
 
-  await line(window, '## Task').click()
+  await clickHeading(window, '## Task')
   await window.keyboard.press('End')
 
   const input = await openDeadline(window)
@@ -133,7 +146,7 @@ test('Ctrl/Cmd+D sets, edits and clears a deadline in place', async () => {
   await window.keyboard.press(`${mod}+Shift+z`)
   await expect.poll(() => file(box)).toBe(`## Task\ndeadline:: ${first}\nbody\n`)
 
-  await line(window, '## Task').click()
+  await clickHeading(window, '## Task')
   const edit = await openDeadline(window)
   await edit.fill('tomorrow')
   await edit.press('Enter')
@@ -142,7 +155,7 @@ test('Ctrl/Cmd+D sets, edits and clears a deadline in place', async () => {
   if (second === null) throw new Error('the test date should parse')
   await expect.poll(() => file(box)).toBe(`## Task\ndeadline:: ${second}\nbody\n`)
 
-  await line(window, '## Task').click()
+  await clickHeading(window, '## Task')
   const clear = await openDeadline(window)
   await clear.fill('')
   await clear.press('Enter')
@@ -187,7 +200,7 @@ test('invalid date input writes nothing and reports on the Reveal line', async (
 
   const { app, window } = await start(box, source)
 
-  await line(window, '## Task').click()
+  await clickHeading(window, '## Task')
   const input = await openDeadline(window)
   await input.fill('someday soon')
   await input.press('Enter')
@@ -204,25 +217,135 @@ test('invalid date input writes nothing and reports on the Reveal line', async (
   await app.close()
 })
 
-test('DONE keeps the deadline and an unparseable deadline stays verbatim', async () => {
+test('an unparseable deadline stays raw, never a chip, and byte-identical', async () => {
   const box = harness()
   boxes.push(box)
   const source = '## TODO Renew\ndeadline:: someday\nbody\n'
 
   const { app, window } = await start(box, source)
 
-  await line(window, '## TODO Renew').click()
+  // The raw value is still its own visible line, never collapsed into a pill.
+  await expect(rawDeadlineLine(window)).toBeVisible()
+  await expect(rawDeadlineLine(window)).toContainText('deadline:: someday')
+  await expect(window.locator('#editor .deadline-chip')).toHaveCount(0)
+
+  const invalid = window.locator('#editor .cm-deadline-invalid')
+  await expect(invalid).toHaveAttribute('data-parseable', 'false')
+  await expect(invalid).toContainText('someday')
+  expect(await editorText(window)).toContain('deadline:: someday')
+  expect(file(box)).toBe(source)
+
+  await clickHeading(window, '## TODO Renew')
   await window.keyboard.press('End')
   await window.keyboard.press(`${mod}+Enter`)
   await expect.poll(() => file(box)).toBe('## DONE Renew\ndeadline:: someday\nbody\n')
 
-  // Off the deadline line the raw value still has a chip; it is readable, not
-  // silently deleted and not mistaken for an overdue date.
+  // A State cycle leaves the unreadable deadline exactly as written.
+  await expect(window.locator('#editor .deadline-chip')).toHaveCount(0)
+  await expect(rawDeadlineLine(window)).toBeVisible()
+  await expect(window.locator('#editor .cm-deadline-invalid')).toHaveAttribute(
+    'data-parseable',
+    'false'
+  )
+
+  // ⌘D still opens the input prefilled with the raw value, so it can be fixed.
+  const input = await openDeadline(window)
+  await expect(input).toHaveValue('someday')
+  await input.press('Escape')
+  await expect(deadlineInput(window)).toHaveCount(0)
+  expect(file(box)).toBe('## DONE Renew\ndeadline:: someday\nbody\n')
+
+  await app.close()
+})
+
+test('a parseable deadline chip sits on the heading line and hides the raw line', async () => {
+  const box = harness()
+  boxes.push(box)
+  const source = '## Task\nid:: 7f3c1e2a\ndeadline:: 2026-12-01\nbody\n'
+
+  const { app, window } = await start(box, source)
+
   const chip = window.locator('#editor .deadline-chip')
-  await expect(chip).toHaveText('someday')
-  await expect(chip).toHaveAttribute('data-parseable', 'false')
-  await expect(chip).toHaveAttribute('data-overdue', 'false')
-  expect(await editorText(window)).toContain('someday')
+  await expect(chip).toBeVisible()
+  await expect(chip).toHaveAttribute('data-parseable', 'true')
+
+  // The chip is rendered inside the same .cm-line as the heading title.
+  const headingWithChip = window
+    .locator('#editor .cm-line')
+    .filter({ has: window.locator('.deadline-chip') })
+  await expect(headingWithChip).toHaveCount(1)
+  await expect(headingWithChip).toContainText('## Task')
+
+  // Only the deadline line is collapsed; the sibling property keeps its own line.
+  await expect(rawDeadlineLine(window)).toHaveCount(0)
+  await expect(window.locator('#editor .cm-line').filter({ hasText: /^id:: 7f3c1e2a$/ })).toBeVisible()
+  expect(await editorText(window)).not.toContain('deadline::')
+  expect(file(box)).toBe(source)
+
+  // Clicking the chip opens the input at the heading while the raw line stays hidden.
+  await chip.click()
+  const input = deadlineInput(window)
+  await expect(input).toBeVisible()
+  await expect(input).toHaveValue('2026-12-01')
+  await expect(rawDeadlineLine(window)).toHaveCount(0)
+
+  await input.press('Escape')
+  await expect(deadlineInput(window)).toHaveCount(0)
+  expect(file(box)).toBe(source)
+
+  await app.close()
+})
+
+test('Enter at the end of a heading starts the body below the deadline line', async () => {
+  const box = harness()
+  boxes.push(box)
+  const source = '## Buy milk\ndeadline:: 2026-12-08\nmilk\n'
+
+  const { app, window } = await start(box, source)
+
+  await clickHeading(window, '## Buy milk')
+  await window.keyboard.press('End')
+  await window.keyboard.press('Enter')
+
+  // The break lands after the property block, so deadline:: stays attached.
+  const entered = '## Buy milk\ndeadline:: 2026-12-08\n\nmilk\n'
+  await expect.poll(() => file(box)).toBe(entered)
+
+  // A single undo takes back exactly that one line.
+  await window.keyboard.press(`${mod}+z`)
+  await expect.poll(() => file(box)).toBe(source)
+  await window.keyboard.press(`${mod}+Shift+z`)
+  await expect.poll(() => file(box)).toBe(entered)
+
+  // The caret is on the new body line, ready to type above the existing body.
+  await window.keyboard.type('1 litre')
+  await expect.poll(() => file(box)).toBe('## Buy milk\ndeadline:: 2026-12-08\n1 litre\nmilk\n')
+
+  await app.close()
+})
+
+test('a folded Node keeps its deadline chip on the heading line', async () => {
+  const box = harness()
+  boxes.push(box)
+  const source = '## Task\ndeadline:: 2026-12-01\nbody line\n'
+
+  const { app, window } = await start(box, source)
+
+  const chip = window.locator('#editor .deadline-chip')
+  await expect(chip).toBeVisible()
+
+  // Folding collapses the property and body lines; the chip stays on the heading.
+  await clickHeading(window, '## Task')
+  await window.keyboard.press('Alt+ArrowLeft')
+  await expect(window.locator('#editor .cm-foldPlaceholder')).toBeVisible()
+  await expect(chip).toBeVisible()
+  await expect(heading(window, '## Task')).toContainText('Dec')
+
+  // Unfolding returns to the collapsed-raw-line view, with the buffer untouched.
+  await window.keyboard.press('Alt+ArrowRight')
+  await expect(chip).toBeVisible()
+  await expect(rawDeadlineLine(window)).toHaveCount(0)
+  expect(file(box)).toBe(source)
 
   await app.close()
 })
@@ -234,7 +357,7 @@ test('a deadline lands under the caret Node, ahead of body text, and is one undo
 
   const { app, window } = await start(box, source)
 
-  await line(window, '### Child').click()
+  await clickHeading(window, '### Child')
   await window.keyboard.press('End')
   const input = await openDeadline(window)
   await input.fill('2026-12-01')

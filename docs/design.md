@@ -172,8 +172,10 @@ backgroundColor: '#141413' // '#fcfbf8' in light
 - State badge: mono 11px / 600, 0.02em tracking, `1px 6px` padding, 4px radius, text `--todo`/`--done` on `--todo-tint`/`--done-tint`. Click or `⌘↵` cycles `none → TODO → DONE → none` as one undo step with the caret unmoved. `⌘↵` follows a Link only when the caret is inside `[[ ]]`; otherwise it cycles the State of the Node holding the caret.
 - Off the caret line the badge is a widget; on the caret line the raw keyword is visible and editable. Both occupy identical metrics so nothing shifts.
 - A `DONE` heading's text switches to `--ink-muted`; the badge keeps full `--done`. No opacity on either.
-- Deadline chip: mono 11px, tabular, `1px 6px` padding, 4px radius, `--ink-muted`, 1px `--hairline`. Off-caret: `Dec 1`, or `Dec 1, 2027` outside the current year. Overdue: `Overdue · Dec 1` in `--danger` on `--danger-tint`.
-- On the caret line the chip expands to raw `deadline:: 2026-12-01`. `⌘D` opens a one-line inline date input at that position, mono 13px, hairline underline, placeholder `dec 1, tomorrow, next friday`. `↵` commits; `Esc` cancels; invalid input writes nothing and reports on the Reveal line.
+- Deadline chip: mono 11px, tabular, `1px 6px` padding, 4px radius, `--ink-muted`, 1px `--hairline`. Off-caret: `Dec 1`, or `Dec 1, 2027` outside the current year. Overdue: `Overdue · Dec 1` in `--danger` on `--danger-tint`. A parseable deadline draws the chip inline at the end of the heading line, 8px after the title; the raw `deadline:: 2026-12-01` line stays in the buffer, byte for byte, but is collapsed while the caret is elsewhere. It reappears the moment the caret enters it.
+- Clicking the chip or `⌘D` opens a one-line inline date input at the end of the heading line, mono 13px, hairline underline, placeholder `dec 1, tomorrow, next friday`; the raw line stays collapsed while the input is open. `↵` commits; `Esc` cancels; invalid input writes nothing and reports on the Reveal line.
+- `↵` at the end of a heading that owns properties starts the body on a fresh line below the whole property block, so `deadline::` and `id::` stay attached to the heading. A heading without properties, or a caret anywhere else, keeps ordinary Enter.
+- An unparseable deadline (`deadline:: someday`) is never collapsed or turned into a pill: its raw line stays visible with a dotted `--danger` underline (`.cm-deadline-invalid`, `data-parseable="false"`). `⌘D` still opens the input prefilled with the raw value so it can be fixed or cleared.
 - The inline input is never a modal and never a second form.
 
 ### Links & Backlinks (#7)
@@ -267,6 +269,6 @@ Measured against the composited background, not the raw token:
 ## 8. Implementation map
 
 - One stylesheet: `src/renderer/src/style.css`. No framework, Tailwind, CSS-in-JS, external fonts, or icon packages. Inline SVG only, 1.5px stroke, `currentColor`.
-- Preserve the existing editor hooks: `.cm-outline-hashes`, `.cm-outline-heading`, `.cm-outline-level-N`, `.fold-marker`, `.cm-foldPlaceholder`. Add `.state-badge`, `.deadline-chip`, `.cm-link`, `.overlay`, `.overlay-row`, `.agenda-row`, `.banner`.
+- Preserve the existing editor hooks: `.cm-outline-hashes`, `.cm-outline-heading`, `.cm-outline-level-N`, `.fold-marker`, `.cm-foldPlaceholder`. Add `.state-badge`, `.deadline-chip`, `.cm-deadline-invalid`, `.cm-link`, `.overlay`, `.overlay-row`, `.agenda-row`, `.banner`.
 - Keep old token names as aliases for one migration step. Theme follows system `prefers-color-scheme`; a future manual switch mirrors the same values under `[data-theme="dark"]` / `[data-theme="light"]`, never a second palette.
 - Check every UI change in both themes, at 100%, 125%, and 200% zoom, with the keyboard alone. `npm run verify` stays green.

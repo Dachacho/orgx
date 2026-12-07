@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { applyEdits } from '../../src/renderer/src/structure'
 import {
   cycleState,
+  enterPastProperties,
   readNodeDeadline,
   setDeadline,
   type TaskResult
@@ -20,6 +21,14 @@ function after(source: string, needle: string): number {
   const index = source.indexOf(needle)
   if (index === -1) throw new Error(`missing ${needle}`)
   return index + needle.length
+}
+
+/** Press Enter through the pure helper, then type on the line it opened. */
+function typedAfterEnter(source: string, position: number, text: string): string {
+  const entry = enterPastProperties(source, position)
+  if (entry === null) throw new Error('expected the heading to open a body line')
+  const edited = applyEdits(source, entry.changes)
+  return edited.slice(0, entry.selection) + text + edited.slice(entry.selection)
 }
 
 function cycle(source: string): string {
@@ -158,6 +167,74 @@ describe('setDeadline', () => {
     expect(applied(source, setDeadline(source, after(source, 'body'), '2026-12-01'))).toBe(
       '# A\n# B\ndeadline:: 2026-12-01\nbody\n'
     )
+  })
+})
+
+describe('enterPastProperties', () => {
+  it('starts the body on a new line below the deadline property', () => {
+    const source = '## Buy milk\ndeadline:: 2026-12-08\n'
+    const position = after(source, '## Buy milk')
+
+    expect(enterPastProperties(source, position)).not.toBeNull()
+    expect(typedAfterEnter(source, position, '1 litre')).toBe(
+      '## Buy milk\ndeadline:: 2026-12-08\n1 litre\n'
+    )
+  })
+
+  it('keeps an existing body below the new line', () => {
+    const source = '## Buy milk\ndeadline:: 2026-12-08\nmilk\n'
+    const position = after(source, '## Buy milk')
+
+    expect(typedAfterEnter(source, position, '1 litre')).toBe(
+      '## Buy milk\ndeadline:: 2026-12-08\n1 litre\nmilk\n'
+    )
+  })
+
+  it('lands after the whole property block, not between its lines', () => {
+    const source = '## Task\nid:: 7f3c1e2a\ndeadline:: someday\nbody\n'
+    const position = after(source, '## Task')
+
+    expect(typedAfterEnter(source, position, 'note')).toBe(
+      '## Task\nid:: 7f3c1e2a\ndeadline:: someday\nnote\nbody\n'
+    )
+  })
+
+  it('uses the document line ending', () => {
+    const source = '## Task\r\ndeadline:: 2026-12-01\r\nbody\r\n'
+    expect(typedAfterEnter(source, after(source, '## Task'), 'note')).toBe(
+      '## Task\r\ndeadline:: 2026-12-01\r\nnote\r\nbody\r\n'
+    )
+  })
+
+  it('adds the missing newline when the property block ends the file', () => {
+    const source = '## Task\ndeadline:: 2026-12-01'
+    expect(typedAfterEnter(source, after(source, '## Task'), 'note')).toBe(
+      '## Task\ndeadline:: 2026-12-01\nnote'
+    )
+  })
+
+  it('opens the new line at the end of the file', () => {
+    const source = '## Task\ndeadline:: 2026-12-01\n'
+    expect(typedAfterEnter(source, after(source, '## Task'), 'note')).toBe(
+      '## Task\ndeadline:: 2026-12-01\nnote\n'
+    )
+  })
+
+  it('falls through for a heading without properties', () => {
+    const source = '## Task\nbody\n'
+    expect(enterPastProperties(source, after(source, '## Task'))).toBeNull()
+  })
+
+  it('falls through when the caret is not at the end of the heading line', () => {
+    const source = '## Task\ndeadline:: 2026-12-01\nbody\n'
+    expect(enterPastProperties(source, after(source, '## Ta'))).toBeNull()
+    expect(enterPastProperties(source, after(source, 'body'))).toBeNull()
+    expect(enterPastProperties(source, 0)).toBeNull()
+  })
+
+  it('falls through on a heading whose properties are not directly beneath it', () => {
+    const source = '## Task\nbody\ndeadline:: 2026-12-01\n'
+    expect(enterPastProperties(source, after(source, '## Task'))).toBeNull()
   })
 })
 

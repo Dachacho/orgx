@@ -360,6 +360,7 @@ main {
 .deadline-chip {
   position: relative;
   display: inline-block;
+  margin-left: 8px;
   padding: 1px 6px;
   border: 1px solid var(--hairline);
   border-radius: 4px;
@@ -379,14 +380,19 @@ main {
   background: var(--danger-tint);
 }
 
-.deadline-chip[data-parseable='false'] {
-  border-style: dotted;
+/* An unparseable deadline stays as raw text: a dotted rule, never a pill. */
+#editor .cm-deadline-invalid {
+  color: var(--ink-muted);
+  text-decoration: underline dotted var(--danger);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
 }
 
 .deadline-input {
   display: inline-flex;
   align-items: baseline;
   gap: 0.5ch;
+  margin-left: 8px;
   font-family: ui-monospace, 'SF Mono', 'JetBrains Mono', monospace;
   font-size: 13px;
   line-height: 1.35;

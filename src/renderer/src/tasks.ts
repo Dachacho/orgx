@@ -14,6 +14,13 @@ export type TaskResult =
   | { kind: 'noop'; message: string }
   | null
 
+/** A single new line under a heading, and where the caret belongs in it. */
+export interface BodyEntry {
+  changes: readonly StructuralEdit[]
+  /** The caret's offset in the edited buffer, at the head of the new line. */
+  selection: number
+}
+
 export interface PropertyLine {
   key: string
   /** Offset of the line's first character. */
@@ -188,4 +195,35 @@ export function setDeadline(source: string, position: number, isoDate: string | 
   if (isoDate === null) return { kind: 'noop', message: 'There is no deadline to clear.' }
 
   return edit([insertion(source, heading, block, `deadline:: ${isoDate}`)])
+}
+
+/**
+ * Enter at the end of a heading that owns property lines: start the body on a
+ * fresh line *below* the whole property block, so `deadline::`, `id::` and the
+ * rest stay attached to the heading instead of being pushed into the body.
+ *
+ * Returns null when the caret is not exactly at the end of a heading line, or
+ * when the heading has no properties, so the caller can fall through to the
+ * ordinary Enter.
+ */
+export function enterPastProperties(source: string, position: number): BodyEntry | null {
+  const heading = headingAt(source, position)
+  if (heading === null || position !== heading.lineEnd) return null
+
+  const block = readPropertyBlock(source, heading)
+  const last = block.properties[block.properties.length - 1]
+  if (last === undefined) return null
+
+  // Mirror the block's own terminator; only a file that ends without one needs
+  // the document's default ending.
+  const newline = last.ending === '' ? defaultEnding(source) : last.ending
+  // With a terminator already in place the insertion point is itself the start
+  // of the new line. Without one, the caret has to move past the break just
+  // inserted to leave the property line.
+  const atLineStart = last.ending !== ''
+
+  return {
+    changes: [{ from: block.end, to: block.end, insert: newline }],
+    selection: atLineStart ? block.end : block.end + newline.length
+  }
 }

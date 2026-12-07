@@ -26,6 +26,16 @@ function line(window: Page, text: string) {
   return window.locator('#editor .cm-line').filter({ hasText: new RegExp(`^${escaped}$`) })
 }
 
+/**
+ * A heading line that may carry a deadline chip at its end. The chip appends
+ * its label to the line, so match the heading as a prefix and click near the
+ * hash rail to stay off the chip.
+ */
+function heading(window: Page, text: string) {
+  const escaped = text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return window.locator('#editor .cm-line').filter({ hasText: new RegExp(`^${escaped}`) })
+}
+
 async function start(box: Harness, source: string) {
   const opened = await open(box)
   await typeInEditor(opened.window, source)
@@ -169,7 +179,7 @@ test('a structural operation is one undo step, properties and body included', as
 
   const { app, window } = await start(box, source)
 
-  await line(window, '# B').click()
+  await heading(window, '# B').click({ position: { x: 4, y: 8 } })
   await window.keyboard.press('Tab')
   await expect.poll(() => file(box)).toBe('# A\n## B\nid:: 7f3c1e2a\ndeadline:: 2026-12-01\nbody line\n')
 

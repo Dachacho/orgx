@@ -1,13 +1,21 @@
 /**
  * The editing surface for Task State and deadlines: a badge, a deadline chip,
- * one inline date input, and the two keys that open them.
+ * one inline date input, and the keys that open them.
  *
  * Everything writes to the Markdown buffer through a single transaction with an
  * isolated history event, so a click and a key both undo in one step.
+ *
+ * A parseable deadline is drawn as a chip at the end of its heading line, and
+ * the raw `deadline:: YYYY-MM-DD` line beneath it is collapsed while the caret
+ * is elsewhere. That collapse replaces a line break, so the decorations live in
+ * a StateField: CodeMirror only accepts line-break-replacing decorations from
+ * fields, never from plugins.
  */
 
 import { isolateHistory } from '@codemirror/commands'
+import { foldedRanges } from '@codemirror/language'
 import {
+  EditorState,
   StateEffect,
   StateField,
   type Extension,
@@ -16,17 +24,20 @@ import {
 import {
   Decoration,
   EditorView,
-  ViewPlugin,
   WidgetType,
   type DecorationSet,
-  type KeyBinding,
-  type ViewUpdate
+  type KeyBinding
 } from '@codemirror/view'
 import type { NodeState, OutlineHeading } from '../../shared/markdown'
-import { formatDeadline, parseDeadlineInput } from './dates'
+import { formatDeadline, parseDeadlineDate, parseDeadlineInput } from './dates'
 import { outlineOf } from './outline'
 import { nodeIndexAt } from './structure'
-import { cycleState, readNodeDeadline, setDeadline } from './tasks'
+import {
+  cycleState,
+  enterPastProperties,
+  readNodeDeadline,
+  setDeadline
+} from './tasks'
 
 type Notice = ((message: string | null) => void) | undefined
 
@@ -99,9 +110,15 @@ function openAt(view: EditorView, heading: OutlineHeading): void {
   const deadline = readNodeDeadline(view.state.doc.toString(), heading)
   const initial =
     deadline === null ? '' : view.state.doc.sliceString(deadline.valueFrom, deadline.textEnd)
+  const head = view.state.selection.main.head
+  // The raw line disappears while the input is open, so a caret parked on it
+  // has to move up to the heading line before its range is collapsed.
+  const onDeadlineLine = deadline !== null && head >= deadline.from && head <= deadline.textEnd
+  const headingLine = view.state.doc.lineAt(heading.from)
 
   view.dispatch({
     effects: openDeadline.of({ headingFrom: heading.from, initial }),
+    ...(onDeadlineLine ? { selection: { anchor: headingLine.to } } : {}),
     scrollIntoView: true
   })
 }
@@ -324,114 +341,133 @@ class DeadlineInputWidget extends WidgetType {
   }
 }
 
-function onCaretLine(heading: OutlineHeading, view: EditorView): boolean {
-  const line = view.state.doc.lineAt(heading.from)
-  const head = view.state.selection.main.head
+function onCaretLine(heading: OutlineHeading, state: EditorState): boolean {
+  const line = state.doc.lineAt(heading.from)
+  const head = state.selection.main.head
   return head >= line.from && head <= line.to
 }
 
-class TaskHighlighter {
-  decorations: DecorationSet
-
-  constructor(
-    view: EditorView,
-    private readonly notice: Notice
-  ) {
-    this.decorations = this.build(view)
-  }
-
-  update(update: ViewUpdate): void {
-    const editorChanged =
-      update.startState.field(deadlineEditor) !== update.state.field(deadlineEditor)
-    if (
-      update.docChanged ||
-      update.selectionSet ||
-      update.viewportChanged ||
-      editorChanged
-    ) {
-      this.decorations = this.build(update.view)
-    }
-  }
-
-  private build(view: EditorView): DecorationSet {
-    const notice = this.notice
-    const source = view.state.doc.toString()
-    const open = view.state.field(deadlineEditor)
-    const decorations: Range<Decoration>[] = []
-
-    for (const heading of outlineOf(view.state)) {
-      const line = view.state.doc.lineAt(heading.from)
-      const headingHasCaret = onCaretLine(heading, view)
-
-      if (heading.state !== null && heading.stateFrom !== null && heading.stateTo !== null) {
-        if (headingHasCaret) {
-          // Raw and editable, but dressed with the same metrics as the badge so
-          // the heading does not shift when the caret arrives.
-          decorations.push(
-            Decoration.mark({
-              class: `cm-state-token cm-state-${heading.state === 'DONE' ? 'done' : 'todo'}`
-            }).range(heading.stateFrom, heading.stateTo)
-          )
-        } else {
-          decorations.push(
-            Decoration.replace({
-              widget: new StateBadgeWidget(heading.from, heading.state, notice)
-            }).range(heading.stateFrom, heading.stateTo)
-          )
-        }
-      }
-
-      const deadline = readNodeDeadline(source, heading)
-      const editing = open !== null && open.headingFrom === heading.from
-
-      if (editing) {
-        const widget = new DeadlineInputWidget(
-          heading.from,
-          open === null ? '' : open.initial,
-          notice
-        )
-        if (deadline === null) {
-          decorations.push(Decoration.widget({ widget, side: 1 }).range(line.to))
-        } else {
-          decorations.push(Decoration.replace({ widget }).range(deadline.from, deadline.textEnd))
-        }
-        continue
-      }
-
-      if (deadline === null) continue
-
-      const head = view.state.selection.main.head
-      const deadlineHasCaret = head >= deadline.from && head <= deadline.textEnd
-      if (deadlineHasCaret) continue
-
-      decorations.push(
-        Decoration.replace({
-          widget: new DeadlineChipWidget(heading.from, deadlineValue(source, deadline))
-        }).range(deadline.from, deadline.textEnd)
-      )
-    }
-
-    return Decoration.set(decorations, true)
-  }
-}
-
-function deadlineValue(
-  source: string,
-  deadline: ReturnType<typeof readNodeDeadline>
-): string {
+function deadlineValue(source: string, deadline: ReturnType<typeof readNodeDeadline>): string {
   if (deadline === null) return ''
   return source.slice(deadline.valueFrom, deadline.textEnd).trim()
 }
 
-function taskHighlighter(notice: Notice): Extension {
-  return ViewPlugin.fromClass(
-    class extends TaskHighlighter {
-      constructor(view: EditorView) {
-        super(view, notice)
+/** True when any fold already hides the given span, so we must not hide it again. */
+function insideFold(state: EditorState, from: number, to: number): boolean {
+  let folded = false
+  foldedRanges(state).between(from, to, () => {
+    folded = true
+  })
+  return folded
+}
+
+/**
+ * The raw deadline line is hidden by replacing the break *before* it and the
+ * line's text, leaving its own terminator to close the heading line. Deleting
+ * the leading break instead of the trailing one keeps a following property line
+ * on its own line.
+ */
+function hiddenLine(
+  state: EditorState,
+  deadline: { from: number; textEnd: number }
+): Range<Decoration> | null {
+  const previousLineEnd = state.doc.lineAt(deadline.from - 1).to
+  if (insideFold(state, previousLineEnd, deadline.textEnd)) return null
+  return Decoration.replace({}).range(previousLineEnd, deadline.textEnd)
+}
+
+function buildTaskDecorations(state: EditorState, notice: Notice): DecorationSet {
+  const source = state.doc.toString()
+  const open = state.field(deadlineEditor)
+  const head = state.selection.main.head
+  const decorations: Range<Decoration>[] = []
+
+  for (const heading of outlineOf(state)) {
+    const headingLine = state.doc.lineAt(heading.from)
+
+    if (heading.state !== null && heading.stateFrom !== null && heading.stateTo !== null) {
+      if (onCaretLine(heading, state)) {
+        // Raw and editable, but dressed with the same metrics as the badge so
+        // the heading does not shift when the caret arrives.
+        decorations.push(
+          Decoration.mark({
+            class: `cm-state-token cm-state-${heading.state === 'DONE' ? 'done' : 'todo'}`
+          }).range(heading.stateFrom, heading.stateTo)
+        )
+      } else {
+        decorations.push(
+          Decoration.replace({
+            widget: new StateBadgeWidget(heading.from, heading.state, notice)
+          }).range(heading.stateFrom, heading.stateTo)
+        )
       }
+    }
+
+    const deadline = readNodeDeadline(source, heading)
+
+    if (open !== null && open.headingFrom === heading.from) {
+      decorations.push(
+        Decoration.widget({
+          widget: new DeadlineInputWidget(heading.from, open.initial, notice),
+          side: 1
+        }).range(headingLine.to)
+      )
+      if (deadline !== null) {
+        const hidden = hiddenLine(state, deadline)
+        if (hidden !== null) decorations.push(hidden)
+      }
+      continue
+    }
+
+    if (deadline === null) continue
+
+    const value = deadlineValue(source, deadline)
+
+    if (parseDeadlineDate(value) === null) {
+      // Never dress an unreadable value as an accepted date: keep the raw line
+      // in place and mark it as needing a fix.
+      decorations.push(
+        Decoration.mark({
+          class: 'cm-deadline-invalid',
+          attributes: { 'data-parseable': 'false' }
+        }).range(deadline.from, deadline.textEnd)
+      )
+      continue
+    }
+
+    const caretOnDeadline = head >= deadline.from && head <= deadline.textEnd
+    if (caretOnDeadline) continue
+
+    decorations.push(
+      Decoration.widget({
+        widget: new DeadlineChipWidget(heading.from, value),
+        side: 1
+      }).range(headingLine.to)
+    )
+
+    const hidden = hiddenLine(state, deadline)
+    if (hidden !== null) decorations.push(hidden)
+  }
+
+  return Decoration.set(decorations, true)
+}
+
+/**
+ * The decoration set lives in a field because collapsing the deadline line
+ * replaces a line break, which CodeMirror refuses to take from a plugin.
+ */
+function taskDecorations(notice: Notice): Extension {
+  return StateField.define<DecorationSet>({
+    create: (state) => buildTaskDecorations(state, notice),
+    update: (value, transaction) => {
+      const changed =
+        transaction.docChanged ||
+        transaction.selection !== undefined ||
+        transaction.effects.length > 0
+      return changed ? buildTaskDecorations(transaction.state, notice) : value
     },
-    { decorations: (plugin) => plugin.decorations }
-  )
+    provide: (field) => EditorView.decorations.from(field)
+  })
 }
 
 /** Ctrl/Cmd+Enter and Ctrl/Cmd+D, plus the clickable decorations. */
@@ -457,10 +493,31 @@ export function taskKeymap(notice: Notice): KeyBinding[] {
         openCurrent(view, notice)
         return true
       }
+    },
+    {
+      // A heading with properties keeps them attached: the new body line starts
+      // below the whole block, not between the heading and its `deadline::`.
+      key: 'Enter',
+      run: (view) => {
+        const selection = view.state.selection.main
+        if (!selection.empty) return false
+
+        const result = enterPastProperties(view.state.doc.toString(), selection.head)
+        if (result === null) return false
+
+        view.dispatch({
+          changes: result.changes.map(({ from, to, insert }) => ({ from, to, insert })),
+          selection: { anchor: result.selection },
+          scrollIntoView: true,
+          userEvent: 'input.enter-past-properties',
+          annotations: isolateHistory.of('full')
+        })
+        return true
+      }
     }
   ]
 }
 
 export function taskExtensions(notice: Notice): Extension {
-  return [deadlineEditor, taskHighlighter(notice)]
+  return [deadlineEditor, taskDecorations(notice)]
 }
