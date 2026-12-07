@@ -602,7 +602,16 @@ export function createNavigator(options: NavigatorOptions): Navigator {
       }
 
       await refreshDocuments()
-      options.onAgenda(await loadAgenda())
+      const nextAgenda = await loadAgenda()
+      options.onAgenda(nextAgenda)
+
+      if (
+        row.state === 'DONE' &&
+        !nextAgenda.rows.some((active) => active.id === row.id)
+      ) {
+        const suffix = row.dateLabel === '' ? '' : ` (${row.dateLabel})`
+        reveal.flash(`Reopened “${row.title}”${suffix} — due beyond the next 7 days.`)
+      }
     } catch (error) {
       reveal.flash(`Could not update that Task — ${reasonOf(error)}`)
     } finally {

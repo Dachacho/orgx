@@ -30,6 +30,7 @@ const bannerElement = element('#banner', HTMLDivElement)
 const docHeaderElement = element('#doc-header', HTMLDivElement)
 const agendaViewElement = element('#agenda-view', HTMLElement)
 const agendaSectionsElement = element('#agenda-sections', HTMLElement)
+const agendaDoneHostElement = element('#agenda-done-host', HTMLElement)
 const rootElement = element('#app', HTMLDivElement)
 const sidebarElement = element('#sidebar', HTMLElement)
 const sidebarListElement = element('#sidebar-documents', HTMLElement)
@@ -95,7 +96,7 @@ async function start(): Promise<void> {
   })
   sidebar.initialize(prefs.sidebarCollapsed)
 
-  const agendaView = new AgendaView(agendaViewElement, agendaSectionsElement, {
+  const agendaView = new AgendaView(agendaViewElement, agendaSectionsElement, agendaDoneHostElement, {
     onJump: (row) => void navigator?.jumpToAgenda(row),
     onToggle: (row) => void navigator?.toggleAgendaState(row),
     onClose: () => void navigator?.closeAgenda()

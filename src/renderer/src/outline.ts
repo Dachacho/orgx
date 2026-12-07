@@ -239,13 +239,23 @@ function headingDecoration(heading: OutlineHeading): Range<Decoration>[] {
   const classes = ['cm-outline-heading', `cm-outline-level-${heading.level}`]
   if (heading.state === 'DONE') classes.push('cm-outline-done')
 
-  return [
+  const decorations: Range<Decoration>[] = [
     Decoration.line({
       class: classes.join(' '),
       attributes: { 'data-outline-level': String(heading.level) }
     }).range(heading.from),
     Decoration.mark({ class: 'cm-outline-hashes' }).range(heading.from, heading.hashEnd)
   ]
+
+  // Strike only the heading title text itself, never the rail, badge, keyword,
+  // surrounding spaces or deadline chip.
+  if (heading.state === 'DONE' && heading.titleFrom < heading.lineEnd) {
+    decorations.push(
+      Decoration.mark({ class: 'cm-outline-done-title' }).range(heading.titleFrom, heading.lineEnd)
+    )
+  }
+
+  return decorations
 }
 
 class HeadingHighlighter {

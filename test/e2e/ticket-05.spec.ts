@@ -150,7 +150,8 @@ test('a DONE heading is muted with a subtle strikethrough on the title only', as
     return {
       color: getComputedStyle(element).color,
       muted,
-      title: getComputedStyle(element).textDecorationLine,
+      lineDecoration: getComputedStyle(element).textDecorationLine,
+      title: decoration('.cm-outline-done-title'),
       hashes: decoration('.cm-outline-hashes'),
       badge: decoration('.state-badge'),
       chip: decoration('.deadline-chip')
@@ -158,11 +159,19 @@ test('a DONE heading is muted with a subtle strikethrough on the title only', as
   })
 
   expect(styles.color).toBe(styles.muted)
+  // Strike sits strictly on the title span, never on the whole line box.
+  expect(styles.lineDecoration).toBe('none')
   expect(styles.title).toContain('line-through')
-  // The rail, the green badge and the deadline chip stay crisp.
   expect(styles.hashes).not.toContain('line-through')
   expect(styles.badge).not.toContain('line-through')
   expect(styles.chip).not.toContain('line-through')
+
+  // On the caret line, the raw DONE keyword token also stays un-struck.
+  await clickHeading(window, '## DONE Renew')
+  const rawTokenDecoration = await line
+    .locator('.cm-state-token.cm-state-done')
+    .evaluate((el) => getComputedStyle(el).textDecorationLine)
+  expect(rawTokenDecoration).not.toContain('line-through')
 
   await app.close()
 })

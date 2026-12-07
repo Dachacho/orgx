@@ -229,15 +229,16 @@ function sourceRow(
   }
 }
 
+/** Stable row order by Document Title, source line, then heading Title. */
+function byPlace(left: AgendaRow, right: AgendaRow): number {
+  const title = left.documentTitle.localeCompare(right.documentTitle)
+  if (title !== 0) return title
+  if (left.line !== right.line) return left.line - right.line
+  return left.title.localeCompare(right.title)
+}
+
 /** Stable row order inside a section: by date where there is one, then place. */
 function sortRows(key: AgendaSectionKey, rows: AgendaRow[]): AgendaRow[] {
-  const byPlace = (left: AgendaRow, right: AgendaRow): number => {
-    const title = left.documentTitle.localeCompare(right.documentTitle)
-    if (title !== 0) return title
-    if (left.line !== right.line) return left.line - right.line
-    return left.title.localeCompare(right.title)
-  }
-
   return [...rows].sort((left, right) => {
     if (key === 'overdue') {
       // Nearest first: the Task that went overdue yesterday outranks one from
@@ -256,17 +257,11 @@ function sortRows(key: AgendaSectionKey, rows: AgendaRow[]): AgendaRow[] {
 }
 
 /**
- * Settled rows read newest first so the most recently finished work surfaces
- * first; undated and unreadable-deadline Tasks follow, ordered by place.
+ * Settled rows order dated Tasks by latest deadline first (because orgx keeps
+ * no completion timestamp); undated and unreadable-deadline Tasks follow by
+ * Document and line.
  */
 function sortDoneRows(rows: AgendaRow[]): AgendaRow[] {
-  const byPlace = (left: AgendaRow, right: AgendaRow): number => {
-    const title = left.documentTitle.localeCompare(right.documentTitle)
-    if (title !== 0) return title
-    if (left.line !== right.line) return left.line - right.line
-    return left.title.localeCompare(right.title)
-  }
-
   return [...rows].sort((left, right) => {
     if (left.iso !== null && right.iso !== null) {
       const days = (right.daysFromToday ?? 0) - (left.daysFromToday ?? 0)

@@ -48,6 +48,7 @@ export class AgendaView {
   constructor(
     private readonly root: HTMLElement,
     private readonly sectionsElement: HTMLElement,
+    private readonly doneHostElement: HTMLElement,
     private readonly callbacks: AgendaCallbacks
   ) {
     this.root.dataset.revealZone = 'agenda'
@@ -94,6 +95,8 @@ export class AgendaView {
     this.rowElements = []
     this.active = -1
     this.sectionsElement.replaceChildren()
+    this.doneHostElement.replaceChildren()
+    this.doneHostElement.hidden = true
   }
 
   /** The one key handler the window delegates to while the Agenda is open. */
@@ -115,6 +118,9 @@ export class AgendaView {
         return true
       case 'Enter':
         if (event.target instanceof HTMLButtonElement) return false
+        if (event.target instanceof Element && event.target.closest('.agenda-done-row') !== null) {
+          return false
+        }
         this.jump(this.active)
         return true
       case 'Escape':
@@ -131,6 +137,8 @@ export class AgendaView {
       empty.className = 'agenda-empty'
       empty.textContent = `No dated Tasks. Capture one with ${isMac() ? '⌘N' : 'Ctrl+N'}.`
       this.sectionsElement.replaceChildren(empty)
+      this.doneHostElement.replaceChildren()
+      this.doneHostElement.hidden = true
       this.rowElements = []
       return
     }
@@ -152,11 +160,18 @@ export class AgendaView {
       }
     }
 
-    if (agenda.done.length > 0) elements.push(this.renderDone(agenda.done))
-
     this.rowElements = rendered
     this.sectionsElement.replaceChildren(...elements)
     this.updateActive(false)
+
+    // The DONE drawer sits outside `role="listbox"` so ARIA roles stay valid.
+    if (agenda.done.length > 0) {
+      this.doneHostElement.replaceChildren(this.renderDone(agenda.done))
+      this.doneHostElement.hidden = false
+    } else {
+      this.doneHostElement.replaceChildren()
+      this.doneHostElement.hidden = true
+    }
   }
 
   private renderSection(
@@ -272,10 +287,12 @@ export class AgendaView {
     drawer.className = 'agenda-done'
     drawer.dataset.expanded = this.doneExpanded ? 'true' : 'false'
 
+    const listId = 'agenda-done-list'
     const header = document.createElement('button')
     header.type = 'button'
     header.className = 'agenda-done-header'
     header.setAttribute('aria-expanded', this.doneExpanded ? 'true' : 'false')
+    header.setAttribute('aria-controls', listId)
     header.setAttribute('aria-label', `Done Tasks, ${rows.length}`)
 
     const chevronSlot = document.createElement('span')
@@ -293,6 +310,7 @@ export class AgendaView {
     header.append(chevronSlot, label, count)
 
     const list = document.createElement('div')
+    list.id = listId
     list.className = 'agenda-done-list'
     list.setAttribute('role', 'group')
     list.setAttribute('aria-label', 'Done Tasks')
@@ -314,6 +332,8 @@ export class AgendaView {
   private renderDoneRow(row: AgendaRow): HTMLElement {
     const element = document.createElement('div')
     element.className = 'agenda-done-row'
+    element.tabIndex = 0
+    element.setAttribute('role', 'button')
     element.dataset.documentPath = row.documentPath
     element.dataset.offset = String(row.offset)
     element.title = row.headingPath === '' ? row.title : `${row.headingPath} › ${row.title}`
@@ -332,7 +352,14 @@ export class AgendaView {
 
     const deadline = document.createElement('span')
     deadline.className = 'agenda-deadline'
-    deadline.textContent = row.deadline === null ? '' : row.dateLabel
+    if (row.deadline === null) {
+      deadline.textContent = ''
+    } else if (row.iso === null) {
+      deadline.classList.add('agenda-deadline-invalid')
+      deadline.textContent = row.deadline
+    } else {
+      deadline.textContent = row.dateLabel
+    }
 
     const heading = document.createElement('span')
     heading.className = 'agenda-heading'
@@ -345,6 +372,14 @@ export class AgendaView {
 
     element.append(badge, deadline, heading, documentTitle)
     element.addEventListener('click', () => this.callbacks.onJump(row))
+    element.addEventListener('keydown', (event) => {
+      if (event.target !== element) return
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault()
+        event.stopPropagation()
+        this.callbacks.onJump(row)
+      }
+    })
     return element
   }
 

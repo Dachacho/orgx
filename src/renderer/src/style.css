@@ -554,22 +554,18 @@ main {
 
 #editor .cm-outline-heading.cm-outline-done {
   color: var(--ink-muted);
-  text-decoration: line-through;
-  text-decoration-color: var(--ink-dim);
-  text-decoration-thickness: 1px;
 }
 
 #editor .cm-outline-heading.cm-outline-done .cm-outline-hashes {
   color: var(--ink-dim);
 }
 
-/* The rail, badge, raw keyword and chip are inline-block boxes, so they paint
-   their own line box and stay crisp while the title carries the strike. */
-#editor .cm-outline-heading.cm-outline-done .cm-outline-hashes,
-#editor .cm-outline-heading.cm-outline-done .state-badge,
-#editor .cm-outline-heading.cm-outline-done .cm-state-token,
-#editor .cm-outline-heading.cm-outline-done .deadline-chip {
-  text-decoration: none;
+/* Only the heading title carries the strike; the rail, badge, keyword and chip
+   never inherit text-decoration at all. */
+#editor .cm-outline-done-title {
+  text-decoration: line-through;
+  text-decoration-color: var(--ink-dim);
+  text-decoration-thickness: 1px;
 }
 
 #editor .cm-foldPlaceholder {
@@ -1182,6 +1178,10 @@ main {
   font-size: 14px;
 }
 
+#agenda-done-host[hidden] {
+  display: none;
+}
+
 /* Settled DONE drawer: the quiet BACKLINKS language at the Agenda's foot. */
 .agenda-done {
   margin-top: 32px;
@@ -1218,6 +1218,11 @@ main {
 
 .agenda-done-row:hover {
   background: var(--hover);
+}
+
+.agenda-done-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .agenda-done-row .agenda-heading {

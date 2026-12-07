@@ -339,6 +339,12 @@ test('the DONE drawer expands, shows settled rows, jumps to the Node and Esc ret
   const drawer = window.locator('.agenda-done')
   await expect(drawer).toBeVisible()
   await expect(drawer.locator('.agenda-done-list')).toBeHidden()
+  // The DONE drawer sits outside the active listbox so ARIA roles stay valid.
+  expect(await window.locator('#agenda-sections .agenda-done').count()).toBe(0)
+  await expect(drawer.locator('.agenda-done-header')).toHaveAttribute(
+    'aria-controls',
+    'agenda-done-list'
+  )
 
   await expandDone(window)
   const row = window.locator('.agenda-done-row').filter({ hasText: 'Finished' })
@@ -350,7 +356,9 @@ test('the DONE drawer expands, shows settled rows, jumps to the Node and Esc ret
     .evaluate((element) => getComputedStyle(element).textDecorationLine)
   expect(decoration).toContain('line-through')
 
-  await row.click()
+  // Keyboard Enter on a focused settled row jumps cleanly.
+  await row.focus()
+  await window.keyboard.press('Enter')
   await expect(window.locator('#agenda-view')).toBeHidden()
   await expect(window.locator('#doc-title')).toHaveText('Work')
   await expect.poll(() => caretLine(window)).toContain('Finished')
@@ -427,6 +435,32 @@ test('when every Task is settled, a calm empty-open line sits above the DONE dra
 
   await expandDone(window)
   await expect(window.locator('.agenda-done-row').filter({ hasText: 'Finished' })).toBeVisible()
+
+  await app.close()
+})
+
+test('reopening a DONE Task dated beyond 7 days explains why it left the active Agenda', async () => {
+  const box = harness()
+  boxes.push(box)
+  writeFileSync(
+    join(box.workspace, 'Future.md'),
+    `# DONE Distant milestone\ndeadline:: ${isoDay(20)}\n`,
+    'utf8'
+  )
+  const { app, window } = await open(box)
+
+  await openAgenda(window)
+  await expandDone(window)
+  await window
+    .locator('.agenda-done-row')
+    .filter({ hasText: 'Distant milestone' })
+    .locator('.state-badge[data-state="DONE"]')
+    .click()
+
+  await expect
+    .poll(() => readFileSync(join(box.workspace, 'Future.md'), 'utf8'))
+    .toContain('# TODO Distant milestone')
+  await expect(window.locator('#reveal')).toContainText(/due beyond the next 7 days/i)
 
   await app.close()
 })
