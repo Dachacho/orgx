@@ -16,12 +16,13 @@ const api: OrgxApi = {
   editable: (): void => {
     ipcRenderer.send(IPC.editable)
   },
-  loadUndo: (): Promise<unknown> => ipcRenderer.invoke(IPC.undoLoad),
-  saveUndo: (snapshot: unknown): void => {
-    ipcRenderer.send(IPC.undoSave, snapshot)
+  loadUndo: (documentPath: string): Promise<unknown> =>
+    ipcRenderer.invoke(IPC.undoLoad, documentPath),
+  saveUndo: (documentPath: string, snapshot: unknown): void => {
+    ipcRenderer.send(IPC.undoSave, documentPath, snapshot)
   },
-  flushUndo: (snapshot: unknown): void => {
-    ipcRenderer.sendSync(IPC.undoSave, snapshot)
+  flushUndo: (documentPath: string, snapshot: unknown): void => {
+    ipcRenderer.sendSync(IPC.undoSave, documentPath, snapshot)
   }
 }
 

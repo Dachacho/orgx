@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  applyEdits,
   demoteNode,
   moveNode,
   newSibling,
@@ -7,11 +8,14 @@ import {
   type StructuralResult
 } from '../../src/renderer/src/structure'
 
-function applied(result: StructuralResult): { text: string; selection: number } {
+function applied(
+  source: string,
+  result: StructuralResult
+): { text: string; selection: number } {
   if (result === null || result.kind !== 'edit') {
     throw new Error(`expected an edit, got ${JSON.stringify(result)}`)
   }
-  return { text: result.text, selection: result.selection }
+  return { text: applyEdits(source, result.changes), selection: result.selection }
 }
 
 /** Put the caret just after `needle`; the needle must be unique. */
@@ -25,7 +29,7 @@ describe('newSibling', () => {
   it('creates a same-level sibling beneath the whole Node', () => {
     const source = '# Project\nintro\n## Child\ndeep\n# Second\nlast\n'
 
-    const { text, selection } = applied(newSibling(source, after(source, '# Project')))
+    const { text, selection } = applied(source, newSibling(source, after(source, '# Project')))
 
     expect(text).toBe('# Project\nintro\n## Child\ndeep\n# \n# Second\nlast\n')
     expect(selection).toBe(text.indexOf('# \n') + 2)
@@ -34,7 +38,7 @@ describe('newSibling', () => {
   it('creates a sibling at the end of a body instead of a soft line break', () => {
     const source = '# One\nbody\n# Two\ntail\n'
 
-    const { text } = applied(newSibling(source, after(source, 'body')))
+    const { text } = applied(source, newSibling(source, after(source, 'body')))
 
     expect(text).toBe('# One\nbody\n# \n# Two\ntail\n')
   })
@@ -48,7 +52,7 @@ describe('newSibling', () => {
   it('adds a line of its own at the end of a buffer with no trailing newline', () => {
     const source = '# One'
 
-    const { text } = applied(newSibling(source, after(source, '# One')))
+    const { text } = applied(source, newSibling(source, after(source, '# One')))
 
     expect(text).toBe('# One\n# ')
   })
@@ -56,7 +60,7 @@ describe('newSibling', () => {
   it('uses the document’s CRLF line ending', () => {
     const source = '# One\r\nbody\r\n# Two\r\n'
 
-    const { text, selection } = applied(newSibling(source, after(source, '# One')))
+    const { text, selection } = applied(source, newSibling(source, after(source, '# One')))
 
     expect(text).toBe('# One\r\nbody\r\n# \r\n# Two\r\n')
     expect(text.slice(selection - 2, selection)).toBe('# ')
@@ -65,7 +69,7 @@ describe('newSibling', () => {
   it('keeps the heading indentation on the new sibling', () => {
     const source = '   ## Indented\nbody\n'
 
-    const { text } = applied(newSibling(source, after(source, '## Indented')))
+    const { text } = applied(source, newSibling(source, after(source, '## Indented')))
 
     expect(text).toBe('   ## Indented\nbody\n   ## ')
   })
@@ -75,7 +79,7 @@ describe('demoteNode', () => {
   it('nests the Node under its previous sibling, subtree and body included', () => {
     const source = '# A\n# B\nbody\n# C\n'
 
-    const { text } = applied(demoteNode(source, after(source, '# B')))
+    const { text } = applied(source, demoteNode(source, after(source, '# B')))
 
     expect(text).toBe('# A\n## B\nbody\n# C\n')
   })
@@ -83,7 +87,7 @@ describe('demoteNode', () => {
   it('demotes every heading in the subtree so the hierarchy is unchanged', () => {
     const source = '# A\n## A1\n# B\n## B1\n'
 
-    const { text } = applied(demoteNode(source, after(source, '# B')))
+    const { text } = applied(source, demoteNode(source, after(source, '# B')))
 
     expect(text).toBe('# A\n## A1\n## B\n### B1\n')
   })
@@ -111,7 +115,7 @@ describe('demoteNode', () => {
   it('leaves indentation alone while adding a level', () => {
     const source = '   # A\n   # B\n'
 
-    const { text } = applied(demoteNode(source, after(source, '# B')))
+    const { text } = applied(source, demoteNode(source, after(source, '# B')))
 
     expect(text).toBe('   # A\n   ## B\n')
   })
@@ -132,7 +136,7 @@ describe('promoteNode', () => {
       ''
     ].join('\n')
 
-    const { text } = applied(promoteNode(source, after(source, '## Two')))
+    const { text } = applied(source, promoteNode(source, after(source, '## Two')))
 
     expect(text).toBe(
       [
@@ -153,15 +157,31 @@ describe('promoteNode', () => {
   it('promotes the last child in place, changing only its levels', () => {
     const source = '# Parent\n## One\none\n## Two\ntwo\n'
 
-    const { text } = applied(promoteNode(source, after(source, '## Two')))
+    const { text } = applied(source, promoteNode(source, after(source, '## Two')))
 
     expect(text).toBe('# Parent\n## One\none\n# Two\ntwo\n')
+  })
+
+  it('reaches the parent’s level when heading levels are skipped', () => {
+    const source = '# Parent\n### Child\nbody\n#### Grandchild\ndeep\n'
+
+    const { text } = applied(source, promoteNode(source, after(source, '### Child')))
+
+    expect(text).toBe('# Parent\n# Child\nbody\n## Grandchild\ndeep\n')
+  })
+
+  it('keeps the siblings it used to sit among with the parent when levels are skipped', () => {
+    const source = '# Parent\n### One\n### Two\n### Three\n'
+
+    const { text } = applied(source, promoteNode(source, after(source, '### Two')))
+
+    expect(text).toBe('# Parent\n### One\n### Three\n# Two\n')
   })
 
   it('keeps the caret inside the promoted Node', () => {
     const source = '# Parent\n## Two\ntwo body\n'
 
-    const { text, selection } = applied(promoteNode(source, after(source, '## Two')))
+    const { text, selection } = applied(source, promoteNode(source, after(source, '## Two')))
 
     expect(text).toBe('# Parent\n# Two\ntwo body\n')
     expect(text.slice(selection - 3, selection)).toBe('Two')
@@ -182,7 +202,7 @@ describe('moveNode', () => {
   it('moves the whole subtree above the previous sibling', () => {
     const source = '# A\na\n## A1\na1\n# B\nb\n'
 
-    const { text } = applied(moveNode(source, after(source, '# B'), 'up'))
+    const { text } = applied(source, moveNode(source, after(source, '# B'), 'up'))
 
     expect(text).toBe('# B\nb\n# A\na\n## A1\na1\n')
   })
@@ -190,7 +210,7 @@ describe('moveNode', () => {
   it('moves the whole subtree below the next sibling', () => {
     const source = '# A\na\n# B\nb\n## B1\nb1\n# C\nc\n'
 
-    const { text } = applied(moveNode(source, after(source, '# A'), 'down'))
+    const { text } = applied(source, moveNode(source, after(source, '# A'), 'down'))
 
     expect(text).toBe('# B\nb\n## B1\nb1\n# A\na\n# C\nc\n')
   })
@@ -198,7 +218,7 @@ describe('moveNode', () => {
   it('keeps the caret inside the moved Node', () => {
     const source = '# A\n# B\nb body\n'
 
-    const { text, selection } = applied(moveNode(source, after(source, 'b body'), 'up'))
+    const { text, selection } = applied(source, moveNode(source, after(source, 'b body'), 'up'))
 
     expect(text).toBe('# B\nb body\n# A\n')
     expect(text.slice(selection - 6, selection)).toBe('b body')
@@ -207,7 +227,7 @@ describe('moveNode', () => {
   it('moves property lines and body with the Node', () => {
     const source = '# A\n# B\nid:: 1\ndeadline:: 2026-12-01\nbody\n'
 
-    const { text } = applied(moveNode(source, after(source, '# B'), 'up'))
+    const { text } = applied(source, moveNode(source, after(source, '# B'), 'up'))
 
     expect(text).toBe('# B\nid:: 1\ndeadline:: 2026-12-01\nbody\n# A\n')
   })

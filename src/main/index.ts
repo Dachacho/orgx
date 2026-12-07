@@ -9,7 +9,7 @@ import {
   type OpenedWorkspace
 } from './session'
 import { writeStartupLog } from './startup'
-import { createUndoStore } from './undo'
+import { createUndoStore } from './undo-store'
 import { createConfigStore } from './workspace'
 
 const processStart = performance.now()
@@ -96,13 +96,13 @@ function registerIpc(): void {
     })
   })
 
-  ipcMain.handle(IPC.undoLoad, () => {
-    if (opened === null) return null
-    return undoStore.load(opened.documentPath)
+  ipcMain.handle(IPC.undoLoad, (_event, documentPath: unknown) => {
+    if (typeof documentPath !== 'string') return null
+    return undoStore.load(documentPath)
   })
 
-  ipcMain.on(IPC.undoSave, (event, state: unknown) => {
-    if (opened !== null) undoStore.save(opened.documentPath, state)
+  ipcMain.on(IPC.undoSave, (event, documentPath: unknown, state: unknown) => {
+    if (typeof documentPath === 'string') undoStore.save(documentPath, state)
     // A sendSync caller waits for this; a plain send ignores it.
     event.returnValue = null
   })

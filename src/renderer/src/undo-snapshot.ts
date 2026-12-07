@@ -1,15 +1,12 @@
 import { historyField } from '@codemirror/commands'
 import { EditorState, type Extension } from '@codemirror/state'
+import { isRecord } from '../../shared/guards'
 
 /**
  * A serialized editor state: the buffer, its selection and CodeMirror's undo
  * history. It crosses the IPC boundary as plain JSON.
  */
 export type UndoSnapshot = Record<string, unknown> & { doc: string }
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 /** Serialize the undo-relevant part of a live editor state. */
 export function snapshotState(state: EditorState): UndoSnapshot {

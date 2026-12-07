@@ -40,31 +40,38 @@ Evidence, criterion by criterion:
   are one Node.
 - `Tab` / `Shift+Tab` — the unit tests demote every heading in a subtree and
   promote a middle child to after the parent's whole subtree, so the siblings it
-  sat among stay with the parent. The E2E test does both on one Node.
+  sat among stay with the parent. Promotion shifts by the actual gap to the
+  parent, so a hand-written `#` / `###` outline still reaches the parent's level
+  instead of stopping one short. The E2E test does both on one Node.
 - `Alt+Up` / `Alt+Down` — unit tests reorder with the subtree attached, and an
   E2E test moves `B` above `A` and back. Boundaries are a no-op with a reason in
   the reveal line.
 - demoting the first child — a unit test asserts the no-op and the message; the
   E2E test presses `Tab` on `## Child` and finds "first among its siblings" in
-  `#reveal`, with the commands still visible. Demoting past six levels is also a
-  no-op with its own line.
+  `#reveal`, with the commands still visible. The explanation stays until the
+  next structural command or a change of focus, so it cannot disappear before
+  it is read. Demoting past six levels is also a no-op with its own line.
 - a single undo step — every operation is one transaction with all of its
   changes, annotated `isolateHistory.of('full')` so two quick operations cannot
   merge. One E2E test demotes a Node with `id::`, `deadline::` and a body, then
   undoes once and checks every byte; another performs two demotions and proves
   the first undo reverses only the second.
 - surviving quit and relaunch — the editor's serialized history is saved per
-  Document in `userData/undo`, keyed by the Document's absolute path (ADR 0005).
-  The E2E test demotes, closes the app, reopens it and undoes the previous
-  session's edit. A snapshot is restored only when its buffer is byte-identical
-  to the file; a mismatch is ignored rather than applied to different bytes.
-  Nothing clears history on save, fold, focus or quit; the only removal is the
-  100-document retention sweep at startup.
+  Document in `userData/undo`, keyed by the Document's absolute path, which the
+  IPC call now carries explicitly (ADR 0005). The snapshot is taken when the
+  throttled write is due, not on every keystroke, so the paint budget does not
+  pay for the history. The E2E test demotes, closes the app, reopens it, undoes
+  the previous session's edit and redoes it. A snapshot is restored only when
+  its buffer is byte-identical to the file; a mismatch is ignored rather than
+  applied to different bytes. On relaunch the restored caret is kept, rather
+  than being reset to the end of the buffer. Nothing clears history on save,
+  fold, focus or quit; the only removal is the 100-document retention sweep at
+  startup.
 - folded subtrees — the E2E test folds a Node with a body and child, moves it,
   and asserts the marker is still folded and the hidden lines still hidden.
   Moves replace the bytes around a fold, so `editor.ts` records the folded
-  headings, uses the operation's heading order to find the same Node afterwards,
-  and re-applies the fold. Level-only edits map through CodeMirror as before.
+  Nodes, uses the operation's Node order to find the same Node afterwards, and
+  re-applies the fold. Level-only edits map through CodeMirror as before.
 
 The reveal line keeps `Fold` and `Unfold` and gains `New sibling`, `Soft break`,
 `Demote`, `Promote`, `Move up`, `Move down`, `Undo` and `Redo`; ticket 03's E2E

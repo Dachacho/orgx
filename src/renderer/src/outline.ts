@@ -21,6 +21,7 @@ import {
   type ViewUpdate
 } from '@codemirror/view'
 import { outlineHeadings, type OutlineHeading } from '../../shared/markdown'
+import { nodeIndexAt } from './structure'
 
 /**
  * Every structural heading in the buffer, recomputed whenever the text
@@ -34,7 +35,7 @@ const outlineField = StateField.define<readonly OutlineHeading[]>({
 })
 
 /** Where a Node's subtree sits in the buffer. */
-interface FoldRange {
+export interface FoldRange {
   from: number
   to: number
 }
@@ -87,27 +88,36 @@ const hiddenSelections = StateField.define<readonly HiddenSelection[]>({
   }
 })
 
-function foldableRange(heading: OutlineHeading): FoldRange | null {
+export function foldableRange(heading: OutlineHeading): FoldRange | null {
   if (heading.foldFrom === null || heading.foldTo <= heading.foldFrom) return null
   return { from: heading.foldFrom, to: heading.foldTo }
 }
 
-/** The Node the caret is in: the last heading at or before it that still contains it. */
+/** The outline the editor is showing right now, parsed once per edit. */
+export function outlineOf(state: EditorState): readonly OutlineHeading[] {
+  return state.field(outlineField)
+}
+
+/** The indices of the Nodes whose subtrees are folded right now. */
+export function foldedSubtreeIndices(state: EditorState): number[] {
+  const headings = outlineOf(state)
+  const folded: number[] = []
+
+  foldedRanges(state).between(0, state.doc.length, (from, to) => {
+    const index = headings.findIndex(
+      (heading) => heading.foldFrom === from && heading.foldTo === to
+    )
+    if (index !== -1) folded.push(index)
+  })
+
+  return folded
+}
+
+/** The Node the caret is in: the last heading at or before it. */
 function currentNode(state: EditorState, position: number): OutlineHeading | null {
-  const headings = state.field(outlineField)
-  let found: OutlineHeading | null = null
-
-  for (let index = 0; index < headings.length; index += 1) {
-    const heading = headings[index]!
-    if (heading.from > position) break
-    // A Node runs to the next heading of any level, or to the end of the
-    // buffer. `foldTo` stops before the final line break, so it cannot be the
-    // containment bound: a caret on the last empty line would fall outside.
-    const end = headings[index + 1]?.from ?? state.doc.length
-    if (end >= position) found = heading
-  }
-
-  return found
+  const headings = outlineOf(state)
+  const index = nodeIndexAt(headings, position)
+  return index === -1 ? null : headings[index] ?? null
 }
 
 function headingOnLine(state: EditorState, lineStart: number): OutlineHeading | null {

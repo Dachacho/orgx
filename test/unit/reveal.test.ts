@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /// <reference lib="dom" />
 
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import {
   RevealLine,
   revealZoneOf,
@@ -21,7 +21,6 @@ let line: RevealLine | null = null
 afterEach(() => {
   line?.destroy()
   line = null
-  vi.useRealTimers()
   document.body.replaceChildren()
 })
 
@@ -119,12 +118,13 @@ describe('RevealLine', () => {
     expect(element.textContent).toContain('Close')
   })
 
-  it('clears the explanation after a few seconds', () => {
+  it('keeps the explanation until the next command or context', () => {
     const { element } = mount()
-    vi.useFakeTimers()
     line?.flash('A one-line explanation')
 
-    vi.advanceTimersByTime(5000)
+    expect(element.textContent).toContain('A one-line explanation')
+
+    line?.clear()
 
     expect(element.textContent).not.toContain('A one-line explanation')
     expect(element.textContent).toContain('Fold')

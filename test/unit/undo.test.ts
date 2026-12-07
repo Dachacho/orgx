@@ -1,7 +1,7 @@
 import { history, undo } from '@codemirror/commands'
 import { EditorState, type Transaction } from '@codemirror/state'
 import { describe, expect, it } from 'vitest'
-import { restoreState, snapshotState } from '../../src/renderer/src/undo'
+import { restoreState, snapshotState } from '../../src/renderer/src/undo-snapshot'
 
 function stateWithChange(): EditorState {
   const initial = EditorState.create({ doc: 'hello', extensions: [history()] })

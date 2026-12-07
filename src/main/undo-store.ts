@@ -9,6 +9,7 @@ import {
   writeFileSync
 } from 'node:fs'
 import { join } from 'node:path'
+import { isRecord } from '../shared/guards'
 
 /** How many documents keep an undo snapshot. Oldest are evicted first. */
 const DEFAULT_KEEP = 100
@@ -21,10 +22,6 @@ export interface UndoStore {
   save(documentPath: string, state: unknown): void
   /** Evict the oldest snapshots beyond the retention count. */
   prune(): void
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function keyFor(documentPath: string): string {

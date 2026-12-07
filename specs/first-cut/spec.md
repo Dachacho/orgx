@@ -133,4 +133,4 @@ A stranger can open the app and produce a paragraph without being told anything.
 
 ## Open questions
 
-- **Undo persistence.** Restart-surviving undo is in the keyboard table; the storage and retention for it are not yet chosen.
+- **Undo persistence.** Resolved in [ADR 0005](../../docs/adr/0005-undo-history-in-user-data.md): one snapshot per Document in `userData/undo`, restored only when the file is byte-identical, newest 100 retained.

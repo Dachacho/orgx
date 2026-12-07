@@ -207,6 +207,9 @@ test('undo history survives quit and relaunch for the document', async () => {
   await second.window.keyboard.press('Meta+z')
   await expect.poll(() => file(box)).toBe(source)
 
+  await second.window.keyboard.press('Meta+Shift+z')
+  await expect.poll(() => file(box)).toBe('# A\n## B\nbody\n')
+
   await second.app.close()
 })
 

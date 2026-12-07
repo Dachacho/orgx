@@ -1,3 +1,5 @@
+import { isRecord } from './guards'
+
 export interface LaunchState {
   notice: string | null
 }
@@ -13,12 +15,12 @@ export interface OrgxApi {
   bootstrap(): Promise<BootstrapState>
   write(text: string): Promise<void>
   editable(): void
-  /** The last undo snapshot for the open document, if there is one. */
-  loadUndo(): Promise<unknown>
-  /** Store the undo snapshot without waiting for the write. */
-  saveUndo(snapshot: unknown): void
-  /** Store the undo snapshot before the window goes away. */
-  flushUndo(snapshot: unknown): void
+  /** The last undo snapshot for a Document, if there is one. */
+  loadUndo(documentPath: string): Promise<unknown>
+  /** Store a Document's undo snapshot without waiting for the write. */
+  saveUndo(documentPath: string, snapshot: unknown): void
+  /** Store a Document's undo snapshot before the window goes away. */
+  flushUndo(documentPath: string, snapshot: unknown): void
 }
 
 /**
@@ -26,10 +28,6 @@ export interface OrgxApi {
  * `any`. These parse that value into the type the renderer is promised, and
  * throw rather than let a drifted field arrive as `undefined`.
  */
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 export function parseLaunchState(input: unknown): LaunchState {
   if (!isRecord(input)) throw new Error('launch: expected an object')
 

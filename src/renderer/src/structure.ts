@@ -13,10 +13,8 @@ export type StructuralResult =
       changes: readonly StructuralEdit[]
       /** Where the caret lands in the edited buffer. */
       selection: number
-      /** The buffer after the operation, for fold restoration and tests. */
-      text: string
-      /** New heading index for each old heading index, or -1 when it is gone. */
-      headingOrder: readonly number[]
+      /** New Node index for each old Node index. */
+      nodeOrder: readonly number[]
     }
   | { kind: 'noop'; message: string }
   | null
@@ -26,11 +24,20 @@ interface Outline {
   headings: readonly OutlineHeading[]
   /** Offset where each heading starts, then the end of the document. */
   starts: readonly number[]
-  /** Index one past the last heading in each heading's subtree. */
+  /** Index one past the last heading in each Node's subtree. */
   subtreeEnd: readonly number[]
 }
 
-function describe(source: string): Outline {
+interface Segments {
+  /** Offset where a Node's segment starts. */
+  start(index: number): number
+  /** A Node's own bytes: its heading line, properties and body, not its children. */
+  text(index: number): string
+  /** Consecutive Node segments, for moving a run of them as one block. */
+  join(from: number, to: number): string
+}
+
+function readOutline(source: string): Outline {
   const headings = outlineHeadings(source)
   const starts = [...headings.map((heading) => heading.from), source.length]
 
@@ -43,11 +50,14 @@ function describe(source: string): Outline {
   return { source, headings, starts, subtreeEnd }
 }
 
-/** The Node the caret is in, or -1 for text before the first heading. */
-function headingAt(outline: Outline, position: number): number {
+/**
+ * The index of the Node whose heading line contains the caret, or -1 for text
+ * before the first heading. Nodes are the outline's headings in source order.
+ */
+export function nodeIndexAt(headings: readonly OutlineHeading[], position: number): number {
   let found = -1
-  for (let index = 0; index < outline.headings.length; index += 1) {
-    if (outline.headings[index]!.from > position) break
+  for (let index = 0; index < headings.length; index += 1) {
+    if (headings[index]!.from > position) break
     found = index
   }
   return found
@@ -66,7 +76,7 @@ function lineEndingOf(outline: Outline, index: number): string {
   return '\n'
 }
 
-/** The previous heading of the same level under the same parent, or -1. */
+/** The previous Node of the same level under the same parent, or -1. */
 function previousSibling(outline: Outline, index: number): number {
   const level = outline.headings[index]!.level
 
@@ -79,7 +89,7 @@ function previousSibling(outline: Outline, index: number): number {
   return -1
 }
 
-/** The next heading of the same level under the same parent, or -1. */
+/** The next Node of the same level under the same parent, or -1. */
 function nextSibling(outline: Outline, index: number): number {
   const level = outline.headings[index]!.level
 
@@ -103,12 +113,12 @@ function parentOf(outline: Outline, index: number): number {
   return -1
 }
 
-function highestLevel(outline: Outline, index: number): number {
-  let highest = 0
+function deepestLevel(outline: Outline, index: number): number {
+  let deepest = 0
   for (let cursor = index; cursor < outline.subtreeEnd[index]!; cursor += 1) {
-    highest = Math.max(highest, outline.headings[cursor]!.level)
+    deepest = Math.max(deepest, outline.headings[cursor]!.level)
   }
-  return highest
+  return deepest
 }
 
 function mapThroughInserts(position: number, inserts: readonly StructuralEdit[]): number {
@@ -123,8 +133,46 @@ function identityOrder(count: number): number[] {
   return Array.from({ length: count }, (_value, index) => index)
 }
 
+/** Invert "new order of old indices" into "new index for each old index". */
+function invertOrder(order: readonly number[]): number[] {
+  const inverted: number[] = []
+  order.forEach((oldIndex, newIndex) => {
+    inverted[oldIndex] = newIndex
+  })
+  return inverted
+}
+
+function startsFor(
+  order: readonly number[],
+  textOf: (index: number) => string,
+  preamble: number
+): number[] {
+  const starts: number[] = []
+  let cursor = preamble
+  for (const oldIndex of order) {
+    starts[oldIndex] = cursor
+    cursor += textOf(oldIndex).length
+  }
+  return starts
+}
+
 function endsWithLineBreak(text: string): boolean {
   return text.endsWith('\n') || text.endsWith('\r')
+}
+
+function readSegments(outline: Outline): Segments {
+  const start = (index: number): number => outline.starts[index]!
+  const text = (index: number): string => outline.source.slice(start(index), start(index + 1))
+
+  return {
+    start,
+    text,
+    join(from, to) {
+      let result = ''
+      for (let cursor = from; cursor < to; cursor += 1) result += text(cursor)
+      return result
+    }
+  }
 }
 
 /** Apply the edits to a buffer. The edits must not overlap. */
@@ -148,8 +196,8 @@ export function applyEdits(source: string, edits: readonly StructuralEdit[]): st
  * returns null and the default newline runs.
  */
 export function newSibling(source: string, position: number): StructuralResult {
-  const outline = describe(source)
-  const index = headingAt(outline, position)
+  const outline = readOutline(source)
+  const index = nodeIndexAt(outline.headings, position)
   if (index === -1) return null
 
   const heading = outline.headings[index]!
@@ -163,17 +211,18 @@ export function newSibling(source: string, position: number): StructuralResult {
   const headingText = `${indent}${'#'.repeat(heading.level)} `
   const ending = lineEndingOf(outline, index)
   const needsLeadingBreak = insertAt === source.length && !endsWithLineBreak(source)
-  const insert = needsLeadingBreak ? ending + headingText : headingText + (insertAt < source.length ? ending : '')
+  const insert = needsLeadingBreak
+    ? ending + headingText
+    : headingText + (insertAt < source.length ? ending : '')
 
   const changes = [{ from: insertAt, to: insertAt, insert }]
-  const text = applyEdits(source, changes)
   const selection = insertAt + (needsLeadingBreak ? ending.length : 0) + headingText.length
 
-  const headingOrder = outline.headings.map((_heading, oldIndex) =>
+  const nodeOrder = outline.headings.map((_heading, oldIndex) =>
     oldIndex >= outline.subtreeEnd[index]! ? oldIndex + 1 : oldIndex
   )
 
-  return { kind: 'edit', changes, selection, text, headingOrder }
+  return { kind: 'edit', changes, selection, nodeOrder }
 }
 
 /**
@@ -181,15 +230,15 @@ export function newSibling(source: string, position: number): StructuralResult {
  * in the subtree gains a level, so the hierarchy below it is preserved.
  */
 export function demoteNode(source: string, position: number): StructuralResult {
-  const outline = describe(source)
-  const index = headingAt(outline, position)
+  const outline = readOutline(source)
+  const index = nodeIndexAt(outline.headings, position)
   if (index === -1) return null
 
   if (previousSibling(outline, index) === -1) {
     return { kind: 'noop', message: 'Already first among its siblings — nothing to nest under.' }
   }
 
-  if (highestLevel(outline, index) >= 6) {
+  if (deepestLevel(outline, index) >= 6) {
     return { kind: 'noop', message: 'A Node cannot nest deeper than six levels.' }
   }
 
@@ -203,8 +252,7 @@ export function demoteNode(source: string, position: number): StructuralResult {
     kind: 'edit',
     changes,
     selection: mapThroughInserts(position, changes),
-    text: applyEdits(source, changes),
-    headingOrder: identityOrder(outline.headings.length)
+    nodeOrder: identityOrder(outline.headings.length)
   }
 }
 
@@ -214,8 +262,8 @@ export function demoteNode(source: string, position: number): StructuralResult {
  * Every heading in the subtree loses a level.
  */
 export function promoteNode(source: string, position: number): StructuralResult {
-  const outline = describe(source)
-  const index = headingAt(outline, position)
+  const outline = readOutline(source)
+  const index = nodeIndexAt(outline.headings, position)
   if (index === -1) return null
 
   const parent = parentOf(outline, index)
@@ -224,10 +272,11 @@ export function promoteNode(source: string, position: number): StructuralResult 
   }
 
   const headings = outline.headings
-  const start = (cursor: number): number => outline.starts[cursor]!
-  const segment = (cursor: number): string => source.slice(start(cursor), start(cursor + 1))
-  const withoutOneHash = (text: string, localHashEnd: number): string =>
-    text.slice(0, localHashEnd - 1) + text.slice(localHashEnd)
+  const segments = readSegments(outline)
+  const parentLevel = headings[parent]!.level
+  const removedHashes = headings[index]!.level - parentLevel
+  const withoutHashes = (text: string, localHashEnd: number): string =>
+    text.slice(0, localHashEnd - removedHashes) + text.slice(localHashEnd)
 
   const end = outline.subtreeEnd[index]!
   const parentEnd = outline.subtreeEnd[parent]!
@@ -235,7 +284,7 @@ export function promoteNode(source: string, position: number): StructuralResult 
   for (let cursor = index; cursor < end; cursor += 1) {
     transformed.set(
       cursor,
-      withoutOneHash(segment(cursor), headings[cursor]!.hashEnd - start(cursor))
+      withoutHashes(segments.text(cursor), headings[cursor]!.hashEnd - segments.start(cursor))
     )
   }
 
@@ -247,40 +296,34 @@ export function promoteNode(source: string, position: number): StructuralResult 
 
   const changes: StructuralEdit[] = []
   if (end < parentEnd) {
-    let replacement = ''
-    for (let cursor = end; cursor < parentEnd; cursor += 1) replacement += segment(cursor)
+    let replacement = segments.join(end, parentEnd)
     for (let cursor = index; cursor < end; cursor += 1) replacement += transformed.get(cursor)!
 
-    changes.push({ from: start(index), to: start(parentEnd), insert: replacement })
+    changes.push({ from: segments.start(index), to: segments.start(parentEnd), insert: replacement })
   } else {
     for (let cursor = index; cursor < end; cursor += 1) {
       const hashEnd = headings[cursor]!.hashEnd
-      changes.push({ from: hashEnd - 1, to: hashEnd, insert: '' })
+      changes.push({ from: hashEnd - removedHashes, to: hashEnd, insert: '' })
     }
   }
 
-  // Where each old heading's line begins in the new buffer.
-  const newStarts: number[] = []
-  let cursor = start(0)
-  for (const oldIndex of order) {
-    newStarts[oldIndex] = cursor
-    cursor += (transformed.get(oldIndex) ?? segment(oldIndex)).length
-  }
+  const newStarts = startsFor(
+    order,
+    (oldIndex) => transformed.get(oldIndex) ?? segments.text(oldIndex),
+    segments.start(0)
+  )
 
-  const headingOrder: number[] = []
-  order.forEach((oldIndex, newIndex) => {
-    headingOrder[oldIndex] = newIndex
-  })
-
-  let offset = position - start(index)
-  if (offset > headings[index]!.hashEnd - start(index) - 1) offset -= 1
+  let offset = position - segments.start(index)
+  const localHashEnd = headings[index]!.hashEnd - segments.start(index)
+  const removedFrom = localHashEnd - removedHashes
+  if (offset >= localHashEnd) offset -= removedHashes
+  else if (offset > removedFrom) offset = removedFrom
 
   return {
     kind: 'edit',
     changes,
     selection: newStarts[index]! + offset,
-    text: applyEdits(source, changes),
-    headingOrder
+    nodeOrder: invertOrder(order)
   }
 }
 
@@ -295,13 +338,12 @@ export function moveNode(
   position: number,
   direction: MoveDirection
 ): StructuralResult {
-  const outline = describe(source)
-  const index = headingAt(outline, position)
+  const outline = readOutline(source)
+  const index = nodeIndexAt(outline.headings, position)
   if (index === -1) return null
 
   const headings = outline.headings
-  const start = (cursor: number): number => outline.starts[cursor]!
-  const segment = (cursor: number): string => source.slice(start(cursor), start(cursor + 1))
+  const segments = readSegments(outline)
 
   const target = direction === 'up' ? previousSibling(outline, index) : nextSibling(outline, index)
   if (target === -1) {
@@ -330,40 +372,19 @@ export function moveNode(
     for (let cursor = targetEnd; cursor < headings.length; cursor += 1) order.push(cursor)
   }
 
-  const regionStart = direction === 'up' ? start(target) : start(index)
-  const regionEnd = direction === 'up' ? start(end) : start(targetEnd)
+  const regionStart = direction === 'up' ? segments.start(target) : segments.start(index)
+  const regionEnd = direction === 'up' ? segments.start(end) : segments.start(targetEnd)
   const replacement =
     direction === 'up'
-      ? segmentRange(segment, index, end) + segmentRange(segment, target, targetEnd)
-      : segmentRange(segment, target, targetEnd) + segmentRange(segment, index, end)
+      ? segments.join(index, end) + segments.join(target, targetEnd)
+      : segments.join(target, targetEnd) + segments.join(index, end)
 
-  const newStarts: number[] = []
-  let cursor = start(0)
-  for (const oldIndex of order) {
-    newStarts[oldIndex] = cursor
-    cursor += segment(oldIndex).length
-  }
-
-  const headingOrder: number[] = []
-  order.forEach((oldIndex, newIndex) => {
-    headingOrder[oldIndex] = newIndex
-  })
+  const newStarts = startsFor(order, segments.text, segments.start(0))
 
   return {
     kind: 'edit',
     changes: [{ from: regionStart, to: regionEnd, insert: replacement }],
-    selection: newStarts[index]! + (position - start(index)),
-    text: applyEdits(source, [{ from: regionStart, to: regionEnd, insert: replacement }]),
-    headingOrder
+    selection: newStarts[index]! + (position - segments.start(index)),
+    nodeOrder: invertOrder(order)
   }
-}
-
-function segmentRange(
-  segment: (index: number) => string,
-  from: number,
-  to: number
-): string {
-  let text = ''
-  for (let cursor = from; cursor < to; cursor += 1) text += segment(cursor)
-  return text
 }
