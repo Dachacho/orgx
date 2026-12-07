@@ -18,6 +18,10 @@
 
 ## Agent skills
 
+### Design
+
+Read `docs/design.md` before any UI, CSS, or interaction work; it owns the tokens, typography, components, and motion rules.
+
 ### Issue tracker
 
 Specs and tickets live as GitHub Issues on this repo (managed via `gh`, with native sub-issues and `blocked_by` dependencies). Research notes under `research/` and scratch work under `.scratch/` are local-only and gitignored. See `docs/agents/issue-tracker.md`.
