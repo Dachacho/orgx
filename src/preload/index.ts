@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import {
   IPC,
+  parseBacklinkRecords,
   parseBootstrapState,
   parseCreateDocumentResult,
   parseDocumentSaved,
@@ -8,10 +9,12 @@ import {
   parseDocumentSummaries,
   parseDocumentWriteResult,
   parseLaunchState,
+  parseLinkTargetRecords,
   parseRenameDocumentResult,
   parseSearchRecords,
   parseSwitcherRecords,
   parseUiPrefs,
+  type BacklinkRecord,
   type BootstrapState,
   type CreateDocumentResult,
   type DocumentSaved,
@@ -20,6 +23,7 @@ import {
   type DocumentSummary,
   type DocumentWriteResult,
   type LaunchState,
+  type LinkTargetRecord,
   type OrgxApi,
   type RenameDocumentResult,
   type SearchRecord,
@@ -66,6 +70,10 @@ const api: OrgxApi = {
     parseSwitcherRecords(await ipcRenderer.invoke(IPC.switcher)),
   search: async (query: string): Promise<SearchRecord[]> =>
     parseSearchRecords(await ipcRenderer.invoke(IPC.search, query)),
+  linkTargets: async (): Promise<LinkTargetRecord[]> =>
+    parseLinkTargetRecords(await ipcRenderer.invoke(IPC.linkTargets)),
+  backlinks: async (documentPath: string): Promise<BacklinkRecord[]> =>
+    parseBacklinkRecords(await ipcRenderer.invoke(IPC.backlinks, documentPath)),
   createDocument: async (title: string, text: string): Promise<CreateDocumentResult> =>
     parseCreateDocumentResult(await ipcRenderer.invoke(IPC.create, title, text)),
   renameDocument: async (

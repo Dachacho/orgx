@@ -299,7 +299,7 @@ main {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 24px 32px 0;
+  padding: 24px 32px 8px;
   overflow: hidden;
 }
 
@@ -715,6 +715,226 @@ main {
   text-decoration: underline dotted var(--danger);
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
+}
+
+/* Links & Backlinks (#7) */
+
+#editor .cm-link {
+  color: var(--link);
+  text-decoration: underline;
+  text-decoration-color: var(--link-rule);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+#editor .cm-link:hover {
+  text-decoration-color: var(--link);
+}
+
+#editor .cm-link-bracket {
+  color: var(--ink-dim);
+}
+
+#editor .cm-link-unresolved {
+  color: var(--danger);
+  text-decoration-style: dotted;
+  text-decoration-color: var(--danger);
+}
+
+#editor .cm-link-unresolved:hover {
+  text-decoration-color: var(--danger);
+}
+
+#backlinks {
+  flex: none;
+  width: 100%;
+  max-width: var(--measure);
+  padding: 4px 0 0;
+  border-top: 1px solid var(--hairline);
+  user-select: none;
+}
+
+.backlinks-header {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 28px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--ink-muted);
+  font-family: ui-monospace, 'SF Mono', 'JetBrains Mono', monospace;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  line-height: 1.35;
+  text-align: left;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.backlinks-header:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.backlinks-chevron {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 12px;
+}
+
+.backlinks-chevron svg {
+  width: 12px;
+  height: 12px;
+}
+
+.backlinks-count {
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.backlinks-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 28vh;
+  padding-top: 2px;
+  overflow-y: auto;
+}
+
+.backlinks-list[hidden],
+.backlinks-empty[hidden] {
+  display: none;
+}
+
+.backlink-row {
+  appearance: none;
+  display: flex;
+  align-items: baseline;
+  width: 100%;
+  min-height: 28px;
+  padding: 4px 12px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.backlink-row:hover {
+  background: var(--hover);
+}
+
+.backlink-main {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.backlink-source {
+  flex: none;
+  max-width: 34%;
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.backlink-heading {
+  flex: none;
+  max-width: 34%;
+  overflow: hidden;
+  color: var(--ink-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.backlink-snippet {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.backlinks-empty {
+  padding: 2px 12px 6px;
+  color: var(--ink-muted);
+  font-size: 12px;
+}
+
+/* Inline `[[...]]` autocomplete: anchored at the caret, no modal. */
+.link-complete {
+  position: fixed;
+  z-index: 20;
+  width: 320px;
+  max-height: 220px;
+  padding: 4px;
+  overflow-y: auto;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-overlay);
+  background: var(--elevated);
+  box-shadow: var(--shadow-overlay);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.link-complete[hidden] {
+  display: none;
+}
+
+.link-complete-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-height: 28px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.link-complete-row-active {
+  background: var(--active);
+}
+
+.link-complete-title {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.link-complete-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.link-complete-meta {
+  flex: none;
+  color: var(--ink-muted);
+  font-size: 11px;
 }
 
 .deadline-input {

@@ -19,6 +19,13 @@ import {
 } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { isDailyFilename, titleFromFilename } from '../shared/filename'
+import {
+  createLinkWorkspace,
+  linkTargets as linkTargetsOf,
+  type BacklinkRecord,
+  type LinkDocumentSource,
+  type LinkTargetRecord
+} from '../shared/links'
 import { outlineHeadings, parse, type Node as MarkdownNode, type NodeState } from '../shared/markdown'
 
 const CACHE_VERSION = 1
@@ -105,6 +112,10 @@ export interface WorkspaceIndex {
   search(query: string): SearchHit[]
   lookup(documentPath: string): IndexedDocument | null
   documentCount(): number
+  /** Every Document and Node heading the Link editor can offer. */
+  linkTargets(): LinkTargetRecord[]
+  /** Every incoming Link to a Document or one of its Nodes. */
+  backlinks(documentPath: string): BacklinkRecord[]
 }
 
 interface CachePayload {
@@ -237,6 +248,23 @@ export function indexDocument(
   }
 
   return { documentPath, title, isDaily, mtimeMs, size, nodes, text, unreadable }
+}
+
+/** Reduce an indexed Document to what Link resolution needs. */
+function linkSource(document: IndexedDocument): LinkDocumentSource {
+  return {
+    documentPath: document.documentPath,
+    title: document.title,
+    text: document.text,
+    nodes: document.nodes.map((node) => ({
+      title: node.title,
+      headingPath: node.headingPath,
+      level: node.level,
+      id: node.id,
+      offset: node.offset,
+      line: node.line
+    }))
+  }
 }
 
 function emptyDocument(
@@ -499,5 +527,23 @@ export function createWorkspaceIndex(options: WorkspaceIndexOptions): WorkspaceI
     return scan().length
   }
 
-  return { refresh, documents, switcherItems, search, lookup, documentCount }
+  function linkTargets(): LinkTargetRecord[] {
+    return linkTargetsOf(sortedDocuments(scan()).map(linkSource))
+  }
+
+  function backlinks(documentPath: string): BacklinkRecord[] {
+    const workspace = createLinkWorkspace(sortedDocuments(scan()).map(linkSource))
+    return workspace.backlinks(documentPath)
+  }
+
+  return {
+    refresh,
+    documents,
+    switcherItems,
+    search,
+    lookup,
+    documentCount,
+    linkTargets,
+    backlinks
+  }
 }

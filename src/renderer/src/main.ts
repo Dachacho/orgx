@@ -1,4 +1,5 @@
 import type { BootstrapState, OrgxApi, UiPrefs } from '../../shared/api'
+import { BacklinksPanel } from './backlinks'
 import { SaveBanner } from './banner'
 import { REVEAL_CONTEXTS } from './commands'
 import { createOutlineEditor } from './editor'
@@ -30,6 +31,7 @@ const sidebarToggleElement = element('#sidebar-toggle', HTMLButtonElement)
 const backButton = element('#back', HTMLButtonElement)
 const titleElement = element('#doc-title', HTMLElement)
 const titleErrorElement = element('#doc-title-error', HTMLElement)
+const backlinksElement = element('#backlinks', HTMLElement)
 
 const isMac = navigator.userAgent.includes('Mac')
 const defaultPrefs: UiPrefs = { sidebarCollapsed: true, recentDocuments: [] }
@@ -70,6 +72,10 @@ async function start(): Promise<void> {
 
   let navigator: Navigator | null = null
 
+  const backlinks = new BacklinksPanel(backlinksElement, {
+    onOpen: (backlink) => void navigator?.openBacklink(backlink)
+  })
+
   const banner = new SaveBanner(bannerElement, {
     onReload: () => void navigator?.reloadFromDisk(),
     onSaveCopy: () => void navigator?.saveAsCopy()
@@ -99,7 +105,9 @@ async function start(): Promise<void> {
     onNotice: (message) => {
       if (message === null) reveal.clear()
       else reveal.flash(message)
-    }
+    },
+    loadTargets: () => api.linkTargets(),
+    onFollowLink: (target) => void navigator?.followLink(target)
   })
 
   navigator = createNavigator({
@@ -109,6 +117,7 @@ async function start(): Promise<void> {
     banner,
     title,
     sidebar,
+    backlinks,
     initialPrefs: prefs,
     onBackAvailability: (canGoBack) => {
       backButton.hidden = !canGoBack

@@ -214,6 +214,17 @@ function registerIpc(): void {
     return index().search(query)
   })
 
+  ipcMain.handle(IPC.linkTargets, async () => {
+    await requireOpened()
+    return index().linkTargets()
+  })
+
+  ipcMain.handle(IPC.backlinks, async (_event, documentPath: unknown) => {
+    if (typeof documentPath !== 'string') throw new Error('nav:backlinks expects a path')
+    await requireOpened()
+    return index().backlinks(resolveWorkspaceDocument(documentPath))
+  })
+
   ipcMain.handle(IPC.create, async (_event, title: unknown, text: unknown) => {
     if (typeof title !== 'string' || typeof text !== 'string') {
       throw new Error('doc:create expects a title and text')

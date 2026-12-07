@@ -518,6 +518,45 @@ export interface OutlineHeading {
   foldTo: number
 }
 
+/** A span of source that is not Markdown structure. */
+export interface SourceRange {
+  from: number
+  /** Offset just after the range's last character. */
+  to: number
+}
+
+/**
+ * Every fenced code block, including its opening and closing lines. Inside a
+ * fence `[[...]]` is code, not a Link, so the Link parser needs the same fence
+ * rules the outline does.
+ */
+export function fencedCodeRanges(source: string): SourceRange[] {
+  const lines = splitLines(source)
+  const ranges: SourceRange[] = []
+  let open: { character: string; length: number; from: number } | null = null
+
+  for (const line of lines) {
+    if (open === null) {
+      const opening = openingFence(line.text)
+      if (opening === null || opening.kind !== 'fence') continue
+      open = { character: opening.character, length: opening.length, from: line.start }
+      continue
+    }
+
+    const close = FENCE_CLOSE.exec(line.text)
+    if (close && close[1]![0] === open.character && close[1]!.length >= open.length) {
+      ranges.push({ from: open.from, to: textEnd(line) })
+      open = null
+    }
+  }
+
+  // An unclosed fence runs to the end of the file, exactly as it does for
+  // headings: everything after it is code.
+  if (open !== null) ranges.push({ from: open.from, to: source.length })
+
+  return ranges
+}
+
 /**
  * The structural headings in source order, with the offsets an editor needs
  * to decorate and fold them. It shares the parser with `parse`, so a line that

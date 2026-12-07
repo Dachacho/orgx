@@ -7,6 +7,9 @@ import {
 import { foldEffect, foldedRanges, unfoldEffect } from '@codemirror/language'
 import { EditorState, Transaction, type Extension, type StateEffect } from '@codemirror/state'
 import { EditorView, keymap, type KeyBinding } from '@codemirror/view'
+import type { LinkTargetRecord } from '../../shared/api'
+import type { LinkTarget } from '../../shared/links'
+import { createLinkEditor } from './link-editor'
 import {
   foldKeymap,
   foldableRange,
@@ -31,6 +34,10 @@ export interface OutlineEditorOptions {
   onDocChange: (text: string) => void
   /** A one-line explanation for a structural command that did nothing. */
   onNotice?: (message: string | null) => void
+  /** Link autocomplete targets, read from the Workspace Index. */
+  loadTargets: () => Promise<readonly LinkTargetRecord[]>
+  /** Follow a Link through Navigation, so the back stack is shared. */
+  onFollowLink: (target: LinkTarget) => void
 }
 
 /** Where to put the caret and the scroll after a Document swap. */
@@ -78,6 +85,8 @@ export interface OutlineEditor {
   focus: () => void
   scrollTop: () => number
   caret: () => number
+  /** Re-read Link targets so resolved/unresolved styling stays current. */
+  refreshLinks: () => void
   destroy: () => void
 }
 
@@ -200,8 +209,17 @@ export function createOutlineEditor(options: OutlineEditorOptions): OutlineEdito
   /** `setState` is not a transaction; make sure it cannot look like an edit. */
   let loading = false
 
+  const links = createLinkEditor({
+    loadTargets: options.loadTargets,
+    onFollow: options.onFollowLink
+  })
+
   const extensions: Extension = [
     keymap.of([
+      // Link keys run first: `Mod-Enter` follows a Link only inside `[[ ]]`,
+      // otherwise it falls through to State cycling, and Tab accepts an open
+      // completion before it demotes a Node.
+      ...links.keymap,
       ...structureKeymap(options.onNotice),
       ...taskKeymap(options.onNotice),
       ...historyKeymap,
@@ -218,6 +236,7 @@ export function createOutlineEditor(options: OutlineEditorOptions): OutlineEdito
     }),
     outlineExtensions,
     taskExtensions(options.onNotice),
+    links.extension,
     EditorView.updateListener.of((update) => {
       if (!loading && update.docChanged) options.onDocChange(update.state.doc.toString())
     })
@@ -230,6 +249,9 @@ export function createOutlineEditor(options: OutlineEditorOptions): OutlineEdito
     parent: options.parent,
     state: restored ?? EditorState.create({ doc: options.doc, extensions })
   })
+
+  links.attach(view)
+  links.refresh()
 
   function goTo(position: EditorPosition): void {
     const target = positionOffset(view.state, position)
@@ -301,6 +323,7 @@ export function createOutlineEditor(options: OutlineEditorOptions): OutlineEdito
     focus: () => view.focus(),
     scrollTop: () => view.scrollDOM.scrollTop,
     caret: () => view.state.selection.main.head,
+    refreshLinks: links.refresh,
     destroy: () => view.destroy()
   }
 }

@@ -8,10 +8,12 @@
  */
 
 import type {
+  BacklinkRecord,
   BootstrapState,
   DocumentSnapshot,
   DocumentStamp,
   DocumentSummary,
+  LinkTargetRecord,
   OrgxApi,
   SearchRecord,
   SwitcherRecord,
@@ -23,7 +25,9 @@ import {
   isDailyFilename,
   titleFromFilename
 } from '../../shared/filename'
+import { createLinkResolver, type LinkTarget } from '../../shared/links'
 import { createBackStack, type BackEntry } from './back-stack'
+import type { BacklinksPanel } from './backlinks'
 import type { SaveBanner } from './banner'
 import type { EditorPosition, OutlineEditor } from './editor'
 import type { RevealLine } from './reveal'
@@ -39,6 +43,7 @@ export interface NavigatorOptions {
   banner: SaveBanner
   title: InlineTitle
   sidebar: Sidebar
+  backlinks: BacklinksPanel
   initialPrefs: UiPrefs
   onBackAvailability: (canGoBack: boolean) => void
 }
@@ -56,6 +61,10 @@ export interface Navigator {
   createDraft: () => Promise<void>
   /** Commit the Inline Title: rename, or create a draft's file. */
   commitTitle: (title: string) => Promise<TitleCommitResult>
+  /** Follow a `[[...]]` Link, creating a missing Document when asked. */
+  followLink: (target: LinkTarget) => Promise<void>
+  /** Jump to the Document and line a Backlink came from. */
+  openBacklink: (backlink: BacklinkRecord) => Promise<void>
   back: () => Promise<void>
   canGoBack: () => boolean
   toggleSidebar: () => void
@@ -110,7 +119,7 @@ function refusalMessage(reason: string): string {
 }
 
 export function createNavigator(options: NavigatorOptions): Navigator {
-  const { api, editor, reveal, banner, title, sidebar } = options
+  const { api, editor, reveal, banner, title, sidebar, backlinks } = options
   const backStack = createBackStack()
 
   let prefs: UiPrefs = {
@@ -129,6 +138,8 @@ export function createNavigator(options: NavigatorOptions): Navigator {
   let undo: UndoPersistence | null = null
   let applyingReload = false
   let switching = false
+  let backlinkTimer: ReturnType<typeof setTimeout> | null = null
+  let backlinkRequest = 0
 
   /** Today's Daily Document may not exist on disk until its first write. */
   function isTodayPath(documentPath: string): boolean {
@@ -192,7 +203,14 @@ export function createNavigator(options: NavigatorOptions): Navigator {
       documentPath,
       initialStamp: stamp,
       getText: editor.text,
-      onState: (state) => reveal.setSaveState(state),
+      onState: (state) => {
+        reveal.setSaveState(state)
+        if (state.kind === 'saved') {
+          // A new or edited Link changes resolution and incoming Links.
+          editor.refreshLinks()
+          scheduleBacklinks()
+        }
+      },
       onConflict: (conflict) => {
         if (conflict === null) banner.hide()
         else banner.show(conflict.disk.exists ? 'File changed on disk' : 'File removed on disk')
@@ -210,6 +228,35 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     undo = createUndoPersistence(api, documentPath, editor.snapshot)
   }
 
+  async function refreshBacklinks(): Promise<void> {
+    const documentPath = current.documentPath
+    const request = ++backlinkRequest
+
+    if (documentPath === null) {
+      backlinks.render([], null)
+      return
+    }
+
+    try {
+      const rows = await api.backlinks(documentPath)
+      if (request !== backlinkRequest || current.documentPath !== documentPath) return
+      backlinks.render(rows, documentPath)
+    } catch {
+      if (request === backlinkRequest && current.documentPath === documentPath) {
+        backlinks.render([], documentPath)
+      }
+    }
+  }
+
+  /** Typing saves in bursts; one Backlinks refresh after the burst is enough. */
+  function scheduleBacklinks(): void {
+    if (backlinkTimer !== null) clearTimeout(backlinkTimer)
+    backlinkTimer = setTimeout(() => {
+      backlinkTimer = null
+      void refreshBacklinks()
+    }, 150)
+  }
+
   function syncChrome(): void {
     title.show({
       title: current.title,
@@ -218,6 +265,13 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     })
     sidebar.render(documents, current.documentPath, prefs.recentDocuments)
     options.onBackAvailability(backStack.canGoBack())
+
+    editor.refreshLinks()
+    if (backlinkTimer !== null) {
+      clearTimeout(backlinkTimer)
+      backlinkTimer = null
+    }
+    void refreshBacklinks()
   }
 
   async function refreshDocuments(): Promise<void> {
@@ -355,6 +409,64 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     } finally {
       switching = false
     }
+  }
+
+  async function followLink(target: LinkTarget): Promise<void> {
+    if (switching) return
+    await title.settle()
+    if (switching) return
+
+    let targets: readonly LinkTargetRecord[]
+    try {
+      targets = await api.linkTargets()
+    } catch {
+      reveal.flash('Could not read the Workspace Index.')
+      return
+    }
+
+    const resolution = createLinkResolver(targets).resolve(target)
+
+    switch (resolution.kind) {
+      case 'resolved': {
+        const record = resolution.target
+        await navigate(record.documentPath, { offset: record.offset, line: record.line })
+        return
+      }
+
+      case 'missing-heading': {
+        // The Document exists; open it and say why the heading did not.
+        await navigate(resolution.documentPath)
+        reveal.flash(
+          `No heading “${resolution.heading}” in “${resolution.documentTitle}”.`
+        )
+        return
+      }
+
+      case 'missing-document': {
+        // Obsidian style: create immediately, no confirm dialog. A heading that
+        // was requested with the new Document is reported, never invented.
+        const documentTitle = resolution.title
+        await createAndOpen(documentTitle)
+        if (resolution.heading !== null) {
+          reveal.flash(
+            `Created “${documentTitle}” — it has no heading “${resolution.heading}” yet.`
+          )
+        }
+        return
+      }
+
+      case 'missing-id': {
+        reveal.flash(`No Node has id:: ${resolution.id}.`)
+        return
+      }
+    }
+  }
+
+  async function openBacklink(backlink: BacklinkRecord): Promise<void> {
+    await navigate(backlink.documentPath, {
+      offset: backlink.offset,
+      line: backlink.line
+    })
   }
 
   async function openToday(): Promise<void> {
@@ -525,6 +637,8 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     createAndOpen,
     createDraft,
     commitTitle,
+    followLink,
+    openBacklink,
     back,
     canGoBack: () => backStack.canGoBack(),
     toggleSidebar,
