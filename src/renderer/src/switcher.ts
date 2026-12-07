@@ -4,6 +4,7 @@
  */
 
 import type { DocumentSummary, SwitcherRecord } from '../../shared/api'
+import { sanitizeTitle } from '../../shared/filename'
 import { rankFuzzy } from '../../shared/fuzzy'
 import type { OverlayConfig, OverlayRow } from './overlay'
 
@@ -65,17 +66,26 @@ export function createSwitcherConfig(actions: SwitcherActions): OverlayConfig {
       }
 
       const items = await actions.loadItems()
+      const sanitized = sanitizeTitle(needle)
 
-      const exact = items.some(
-        (item) => item.kind === 'document' && item.title.toLowerCase() === needle.toLowerCase()
-      )
+      const exact =
+        sanitized !== '' &&
+        items.some(
+          (item) =>
+            item.kind === 'document' &&
+            (item.title.toLowerCase() === needle.toLowerCase() ||
+              item.title.toLowerCase() === sanitized.toLowerCase())
+        )
 
-      const createOffer: OverlayRow = {
-        id: `create:${needle}`,
-        label: `Create “${needle}.md”`,
-        meta: 'New',
-        run: () => actions.createDocument(needle)
-      }
+      const createOffer: OverlayRow | null =
+        sanitized === ''
+          ? null
+          : {
+              id: `create:${sanitized}`,
+              label: `Create “${sanitized}.md”`,
+              meta: 'New',
+              run: () => actions.createDocument(sanitized)
+            }
 
       const ranked = rankFuzzy(needle, items, (item) => item.title).slice(0, 12)
       const matchRows: OverlayRow[] = ranked.map(({ item }) => ({
@@ -86,7 +96,7 @@ export function createSwitcherConfig(actions: SwitcherActions): OverlayConfig {
         run: () => actions.openItem(item)
       }))
 
-      if (exact) return matchRows
+      if (exact || createOffer === null) return matchRows
       // A query with matches opens the best match; only a query that matches
       // nothing becomes a create offer on Enter.
       return matchRows.length === 0 ? [createOffer] : [...matchRows, createOffer]

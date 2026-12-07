@@ -124,10 +124,17 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     draft: false
   }
   let documents: DocumentSummary[] = []
+  let workspaceDir = ''
   let save: SaveController | null = null
   let undo: UndoPersistence | null = null
   let applyingReload = false
   let switching = false
+
+  /** Today's Daily Document may not exist on disk until its first write. */
+  function isTodayPath(documentPath: string): boolean {
+    const name = fileName(documentPath)
+    return isDailyFilename(name) && titleFromFilename(name) === formatCalendarDay(new Date())
+  }
 
   function persistPrefs(): void {
     void api
@@ -289,7 +296,7 @@ export function createNavigator(options: NavigatorOptions): Navigator {
       if (!(await flushCurrent())) return
 
       const snapshot = await api.readDocument(documentPath)
-      if (!snapshot.exists) {
+      if (!snapshot.exists && !isTodayPath(documentPath)) {
         reveal.flash('That Document is no longer on disk.')
         return
       }
@@ -351,12 +358,22 @@ export function createNavigator(options: NavigatorOptions): Navigator {
   }
 
   async function openToday(): Promise<void> {
-    await refreshDocuments()
     const day = formatCalendarDay(new Date())
+    if (!current.draft && current.isDaily && current.title === day) {
+      editor.focus()
+      return
+    }
+
+    await refreshDocuments()
     const existing = documents.find((document) => document.isDaily && document.title === day)
 
     if (existing !== undefined) {
       await navigate(existing.documentPath)
+      return
+    }
+
+    if (workspaceDir !== '') {
+      await navigate(`${workspaceDir}${day}.md`)
       return
     }
 
@@ -463,7 +480,7 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     switching = true
     try {
       const snapshot = await api.readDocument(entry.documentPath)
-      if (!snapshot.exists) {
+      if (!snapshot.exists && !isTodayPath(entry.documentPath)) {
         reveal.flash('That Document is no longer on disk.')
         return
       }
@@ -489,6 +506,8 @@ export function createNavigator(options: NavigatorOptions): Navigator {
   }
 
   async function initial(bootstrap: BootstrapState): Promise<void> {
+    const name = fileName(bootstrap.documentPath)
+    workspaceDir = bootstrap.documentPath.slice(0, bootstrap.documentPath.length - name.length)
     current = currentDocumentFromPath(bootstrap.documentPath)
     createController(bootstrap.documentPath, bootstrap.stamp)
     recordRecent(bootstrap.documentPath)

@@ -467,3 +467,22 @@ test('the Reveal line stays calm, shows four hints and clears notices on time', 
 
   await app.close()
 })
+
+test('back navigation returns cleanly to an unwritten Daily Document without creating an empty file', async () => {
+  const box = harness()
+  boxes.push(box)
+  writeFileSync(join(box.workspace, 'Alpha.md'), ALPHA, 'utf8')
+  const { app, window } = await open(box)
+
+  expect(existsSync(todayFile(box.workspace))).toBe(false)
+  await expect(window.locator('#doc-title')).toHaveText(dailyTitle(box))
+
+  await openDocument(window, 'Alpha')
+  await expect(window.locator('#doc-title')).toHaveText('Alpha')
+
+  await window.keyboard.press('Escape')
+  await expect(window.locator('#doc-title')).toHaveText(dailyTitle(box))
+  expect(existsSync(todayFile(box.workspace))).toBe(false)
+
+  await app.close()
+})

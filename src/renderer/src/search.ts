@@ -4,6 +4,7 @@
  */
 
 import type { SearchRecord } from '../../shared/api'
+import { sanitizeTitle } from '../../shared/filename'
 import type { OverlayConfig, OverlayRow } from './overlay'
 
 export interface SearchActions {
@@ -33,8 +34,10 @@ export function createSearchConfig(actions: SearchActions): OverlayConfig {
       const results = await actions.search(needle)
 
       if (results.length === 0) {
-        const create = createRow(needle)
-        create.run = () => actions.createDocument(needle)
+        const sanitized = sanitizeTitle(needle)
+        if (sanitized === '') return []
+        const create = createRow(sanitized)
+        create.run = () => actions.createDocument(sanitized)
         return [create]
       }
 
