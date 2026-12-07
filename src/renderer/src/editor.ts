@@ -57,6 +57,12 @@ export interface EditorCapture {
   caret: number
 }
 
+/** A CodeMirror selection range: both ends, so the direction survives. */
+export interface EditorSelection {
+  anchor: number
+  head: number
+}
+
 export interface OutlineEditor {
   /**
    * Give the editor focus at the start of the session: the restored caret when
@@ -73,6 +79,18 @@ export interface OutlineEditor {
    */
   replaceDoc: (text: string) => void
   /**
+   * Append bytes at the end of the buffer without moving the selection,
+   * touching existing text or folds, or entering undo history. Capture uses
+   * this so a live Daily Document keeps its place and its folds.
+   */
+  appendDoc: (suffix: string) => void
+  /**
+   * Remove bytes from the end of the buffer, mirroring `appendDoc` for a write
+   * that failed. Existing text, selection and folds stay untouched and the
+   * rollback never enters undo history.
+   */
+  trimDocEnd: (length: number) => void
+  /**
    * Swap to another Document in the same view: its buffer, its persisted undo
    * history, and an optional position to land on. The view itself is reused,
    * so the editor never flickers back to an empty frame.
@@ -80,6 +98,13 @@ export interface OutlineEditor {
   load: (doc: string, history: unknown, position?: EditorPosition) => void
   /** Where the reader is right now, for the back stack. */
   capture: () => EditorCapture
+  /** The exact selection range, for an overlay that must hand it back. */
+  selection: () => EditorSelection
+  /**
+   * Put the selection range and scroll back where they were after an overlay
+   * wrote to the buffer. Offsets are clamped, never trusted blindly.
+   */
+  restoreSelection: (selection: EditorSelection, scrollTop?: number) => void
   /** Jump to a Node or line without changing the buffer. */
   goTo: (position: EditorPosition) => void
   focus: () => void
@@ -299,6 +324,22 @@ export function createOutlineEditor(options: OutlineEditorOptions): OutlineEdito
         annotations: Transaction.addToHistory.of(false)
       })
     },
+    appendDoc: (suffix: string) => {
+      if (suffix === '') return
+      view.dispatch({
+        changes: { from: view.state.doc.length, insert: suffix },
+        annotations: Transaction.addToHistory.of(false)
+      })
+    },
+    trimDocEnd: (length: number) => {
+      const doc = view.state.doc
+      const remove = Math.min(Math.max(0, length), doc.length)
+      if (remove === 0) return
+      view.dispatch({
+        changes: { from: doc.length - remove, to: doc.length, insert: '' },
+        annotations: Transaction.addToHistory.of(false)
+      })
+    },
     load: (doc: string, historySnapshot: unknown, position?: EditorPosition) => {
       const next =
         historySnapshot === undefined || historySnapshot === null
@@ -319,6 +360,26 @@ export function createOutlineEditor(options: OutlineEditorOptions): OutlineEdito
       scrollTop: view.scrollDOM.scrollTop,
       caret: view.state.selection.main.head
     }),
+    selection: () => ({
+      anchor: view.state.selection.main.anchor,
+      head: view.state.selection.main.head
+    }),
+    restoreSelection: (selection, scrollTop) => {
+      const length = view.state.doc.length
+      const anchor = Math.min(Math.max(0, selection.anchor), length)
+      const head = Math.min(Math.max(0, selection.head), length)
+
+      view.dispatch({ selection: { anchor, head } })
+
+      if (scrollTop !== undefined) {
+        view.scrollDOM.scrollTop = scrollTop
+        // CodeMirror measures after a transaction; restore one frame later so
+        // its own scroll-into-view cannot win the race.
+        requestAnimationFrame(() => {
+          if (view.dom.isConnected) view.scrollDOM.scrollTop = scrollTop
+        })
+      }
+    },
     goTo,
     focus: () => view.focus(),
     scrollTop: () => view.scrollDOM.scrollTop,

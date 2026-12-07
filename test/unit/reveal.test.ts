@@ -13,7 +13,9 @@ const contexts: RevealContexts = {
     { id: 'fold', keys: ['Alt', '←'], label: 'Fold' },
     { id: 'unfold', keys: ['Alt', '→'], label: 'Unfold' }
   ],
-  overlay: [{ id: 'close', keys: ['Esc'], label: 'Close' }]
+  overlay: [{ id: 'close', keys: ['Esc'], label: 'Close' }],
+  capture: [],
+  agenda: []
 }
 
 let line: RevealLine | null = null

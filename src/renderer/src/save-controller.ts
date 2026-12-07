@@ -70,6 +70,9 @@ export interface SaveController {
 
 const IPC_WRAPPER = /^Error invoking remote method '[^']+': (?:Error: )?/
 
+/** The one explanation for a buffer that cannot be written over moved disk. */
+export const CONFLICT_REASON = 'This Document changed on disk. Reload or save a copy first.'
+
 export function reasonOf(error: unknown): string {
   if (error instanceof Error) {
     const cleaned = error.message.replace(IPC_WRAPPER, '').trim()
@@ -193,7 +196,7 @@ export function createSaveController(options: SaveControllerOptions): SaveContro
       if (conflict !== null) {
         return {
           ok: false,
-          reason: 'This Document changed on disk. Reload or save a copy first.'
+          reason: CONFLICT_REASON
         }
       }
 
@@ -205,7 +208,7 @@ export function createSaveController(options: SaveControllerOptions): SaveContro
       if (conflict !== null) {
         return {
           ok: false,
-          reason: 'This Document changed on disk. Reload or save a copy first.'
+          reason: CONFLICT_REASON
         }
       }
       if (lastError !== null) return { ok: false, reason: lastError }

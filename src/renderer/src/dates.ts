@@ -49,6 +49,57 @@ const WEEKDAY_NAMES = [
 
 const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000
 
+/** Characters that bind a date phrase to a neighbouring token. */
+const TOKEN_CHARACTER = '[A-Za-z0-9-]'
+
+function alternation(names: readonly string[]): string {
+  return [...names, ...names.map((name) => name.slice(0, 3))]
+    .filter((word, index, all) => all.indexOf(word) === index)
+    .sort((left, right) => right.length - left.length)
+    .join('|')
+}
+
+const MONTH_WORDS = alternation(MONTH_NAMES)
+const WEEKDAY_WORDS = alternation(WEEKDAY_NAMES)
+
+/**
+ * The phrases `parseDeadlineInput` understands, matched inside a longer line.
+ * The boundaries exclude alphanumerics and hyphens, so `2026-12-01-v2`,
+ * `ticket-2026-12-01` and `dec 11-15` stay literal instead of leaving a broken
+ * fragment behind.
+ */
+const DATE_PHRASE_SOURCES: readonly string[] = [
+  `(?<!${TOKEN_CHARACTER})\\d{4}-\\d{2}-\\d{2}(?!${TOKEN_CHARACTER})`,
+  `(?<!${TOKEN_CHARACTER})(?:${MONTH_WORDS})\\.?[ \\t]+\\d{1,2}(?:st|nd|rd|th)?(?!${TOKEN_CHARACTER})`,
+  `(?<!${TOKEN_CHARACTER})tomorrow(?!${TOKEN_CHARACTER})`,
+  `(?<!${TOKEN_CHARACTER})next[ \\t]+(?:${WEEKDAY_WORDS})(?!${TOKEN_CHARACTER})`
+]
+
+/** One date phrase found in a longer line. */
+export interface DatePhrase {
+  index: number
+  text: string
+  iso: string
+}
+
+/** Every parseable date phrase in the line, leftmost first. */
+export function findDatePhrases(text: string, now: Date = new Date()): DatePhrase[] {
+  const found: DatePhrase[] = []
+
+  for (const source of DATE_PHRASE_SOURCES) {
+    const pattern = new RegExp(source, 'gi')
+    let match: RegExpExecArray | null
+    while ((match = pattern.exec(text)) !== null) {
+      const iso = parseDeadlineInput(match[0], now)
+      if (iso !== null) found.push({ index: match.index, text: match[0], iso })
+    }
+  }
+
+  return found.sort(
+    (left, right) => left.index - right.index || right.text.length - left.text.length
+  )
+}
+
 function pad(value: number, length = 2): string {
   return String(value).padStart(length, '0')
 }
@@ -172,6 +223,23 @@ export function parseDeadlineInput(input: string, now: Date = new Date()): strin
 }
 
 /**
+ * A canonical day as the short chip text: `Dec 11`, or `Dec 11, 2027` outside
+ * the current year. Null when the value is not a real ISO day. The year is
+ * omitted only for the writer's current local year, so `Dec 11` and
+ * `Dec 11, 2027` mean what they read.
+ */
+export function formatCalendarDayLabel(iso: string, now: Date = new Date()): string | null {
+  const day = parseIso(iso)
+  if (day === null) return null
+
+  const today = localDay(now)
+  const month = MONTH_NAMES[day.month - 1] ?? ''
+  const shortMonth = month.slice(0, 1).toUpperCase() + month.slice(1, 3)
+  const year = day.year === today.year ? '' : `, ${day.year}`
+  return `${shortMonth} ${day.day}${year}`
+}
+
+/**
  * How a stored deadline reads in the editor. An unparseable value is returned
  * verbatim rather than hidden, so a hand-written line keeps its meaning.
  */
@@ -182,12 +250,10 @@ export function formatDeadline(value: string, now: Date = new Date()): DeadlineL
   const day = parseIso(iso)
   if (day === null) return { label: value.trim(), overdue: false, iso: null }
 
+  const label = formatCalendarDayLabel(iso, now)
+  if (label === null) return { label: value.trim(), overdue: false, iso: null }
+
   const today = localDay(now)
   const overdue = dayNumber(day) < dayNumber(today)
-  const month = MONTH_NAMES[day.month - 1] ?? ''
-  const shortMonth = month.slice(0, 1).toUpperCase() + month.slice(1, 3)
-  const year = day.year === today.year ? '' : `, ${day.year}`
-  const label = `${overdue ? 'Overdue · ' : ''}${shortMonth} ${day.day}${year}`
-
-  return { label, overdue, iso }
+  return { label: `${overdue ? 'Overdue · ' : ''}${label}`, overdue, iso }
 }

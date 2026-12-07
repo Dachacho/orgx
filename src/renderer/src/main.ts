@@ -4,6 +4,7 @@ import { splitDocumentTitle } from '../../shared/filename'
 import { AgendaView } from './agenda'
 import { BacklinksPanel } from './backlinks'
 import { SaveBanner } from './banner'
+import { createCaptureConfig } from './capture'
 import { REVEAL_CONTEXTS } from './commands'
 import { createOutlineEditor } from './editor'
 import { createNavigator, type Navigator } from './navigation'
@@ -163,6 +164,7 @@ async function start(): Promise<void> {
         openItem: (item) => void currentNavigator.openItem(item),
         createDocument: (query) => void currentNavigator.createAndOpen(query),
         openToday: () => void currentNavigator.openToday(),
+        openCapture: () => openCapture(),
         openAgenda: () => void currentNavigator.openAgenda(),
         newDocument: () => void currentNavigator.createDraft(),
         openSearch: () => openSearch(),
@@ -183,11 +185,49 @@ async function start(): Promise<void> {
     })
   }
 
-  window.addEventListener('keydown', (event) => {
-    if (overlay.isOpen()) return
+  /**
+   * `⌘N` from anywhere: one line, one Node in today's Daily Document, and you
+   * are back where you were. Focus, the exact selection and scroll are put back
+   * after the buffer may have changed under the overlay.
+   */
+  function openCapture(): void {
+    // `⌘N` while capture is already open keeps the typed line intact.
+    if (overlay.zone() === 'capture') return
 
+    const selection = editor.selection()
+    const editorScrollTop = editor.scrollTop()
+    const agendaScrollTop = currentNavigator.isAgendaOpen() ? agendaViewElement.scrollTop : null
+
+    overlay.open({
+      ...createCaptureConfig({
+        submit: (line) => currentNavigator.captureToToday(line)
+      }),
+      onClose: () => {
+        editor.restoreSelection(selection, editorScrollTop)
+        if (agendaScrollTop !== null) agendaViewElement.scrollTop = agendaScrollTop
+      }
+    })
+  }
+
+  window.addEventListener('keydown', (event) => {
     const mod = isMac ? event.metaKey : event.ctrlKey
     const key = event.key.toLowerCase()
+
+    // Capture works from the editor, chrome, the Agenda and any open overlay.
+    // Shift keeps the long-standing `⌘⇧N` for a brand-new Document.
+    if (
+      mod &&
+      !event.shiftKey &&
+      !event.altKey &&
+      !event.repeat &&
+      (key === 'n' || event.code === 'KeyN')
+    ) {
+      event.preventDefault()
+      openCapture()
+      return
+    }
+
+    if (overlay.isOpen()) return
 
     if (mod && event.shiftKey && (key === 'a' || event.code === 'KeyA')) {
       event.preventDefault()

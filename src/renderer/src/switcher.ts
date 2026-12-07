@@ -17,6 +17,7 @@ export interface SwitcherActions {
   openItem: (item: SwitcherRecord) => void
   createDocument: (title: string) => void
   openToday: () => void
+  openCapture: () => void
   openAgenda: () => void
   newDocument: () => void
   openSearch: () => void
@@ -29,6 +30,7 @@ function actionRow(id: string, label: string, run: () => void): OverlayRow {
 
 export function createSwitcherConfig(actions: SwitcherActions): OverlayConfig {
   return {
+    kind: 'list',
     label: 'Switch Document',
     placeholder: 'Switch to a Document or Node…',
     empty: () => null,
@@ -60,6 +62,7 @@ export function createSwitcherConfig(actions: SwitcherActions): OverlayConfig {
         return [
           ...recentRows,
           actionRow('today', 'Today', actions.openToday),
+          actionRow('capture', 'Quick Capture', actions.openCapture),
           actionRow('agenda', 'Agenda', actions.openAgenda),
           actionRow('new-document', 'New Document', actions.newDocument),
           actionRow('search', 'Search Workspace', actions.openSearch),
