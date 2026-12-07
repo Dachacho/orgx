@@ -114,6 +114,13 @@ function headingAt(source: string, position: number): OutlineHeading | null {
   return index === -1 ? null : (headings[index] ?? null)
 }
 
+function todoInsertion(heading: OutlineHeading): StructuralEdit {
+  const needsLeadingSpace = heading.titleFrom === heading.hashEnd
+  const needsTrailingSpace = heading.titleFrom < heading.lineEnd || !needsLeadingSpace
+  const insert = `${needsLeadingSpace ? ' ' : ''}TODO${needsTrailingSpace ? ' ' : ''}`
+  return { from: heading.titleFrom, to: heading.titleFrom, insert }
+}
+
 /**
  * `none → TODO → DONE → none`. Only the keyword on the heading line changes,
  * so a DONE Task keeps its deadline and every other property.
@@ -123,10 +130,7 @@ export function cycleState(source: string, position: number): TaskResult {
   if (heading === null) return null
 
   if (heading.state === null) {
-    const needsLeadingSpace = heading.titleFrom === heading.hashEnd
-    const needsTrailingSpace = heading.titleFrom < heading.lineEnd || !needsLeadingSpace
-    const insert = `${needsLeadingSpace ? ' ' : ''}TODO${needsTrailingSpace ? ' ' : ''}`
-    return edit([{ from: heading.titleFrom, to: heading.titleFrom, insert }])
+    return edit([todoInsertion(heading)])
   }
 
   if (heading.stateFrom === null || heading.stateTo === null) return null
@@ -140,6 +144,25 @@ export function cycleState(source: string, position: number): TaskResult {
   const removeFrom =
     heading.titleFrom === heading.lineEnd ? heading.hashEnd : heading.stateFrom
   return edit([{ from: removeFrom, to: heading.titleFrom, insert: '' }])
+}
+
+/**
+ * Mouse-click toggle on a State badge: `TODO ↔ DONE` (and `none → TODO`), so
+ * clicking `DONE` unchecks a Task back to `TODO` instead of removing the badge.
+ * Keyboard `⌘↵` keeps the full three-state cycle (`cycleState`).
+ */
+export function toggleState(source: string, position: number): TaskResult {
+  const heading = headingAt(source, position)
+  if (heading === null) return null
+
+  if (heading.state === null) {
+    return edit([todoInsertion(heading)])
+  }
+
+  if (heading.stateFrom === null || heading.stateTo === null) return null
+
+  const next = heading.state === 'TODO' ? 'DONE' : 'TODO'
+  return edit([{ from: heading.stateFrom, to: heading.stateTo, insert: next }])
 }
 
 function insertion(
@@ -195,7 +218,12 @@ export function setDeadline(source: string, position: number, isoDate: string | 
 
   if (isoDate === null) return { kind: 'noop', message: 'There is no deadline to clear.' }
 
-  return edit([insertion(source, heading, block, `deadline:: ${isoDate}`)])
+  const changes: StructuralEdit[] = []
+  // Adding a deadline to a plain heading turns it into a TODO Task in the same
+  // undo step; updating an existing deadline or a DONE Task leaves its State alone.
+  if (heading.state === null) changes.push(todoInsertion(heading))
+  changes.push(insertion(source, heading, block, `deadline:: ${isoDate}`))
+  return edit(changes)
 }
 
 /**

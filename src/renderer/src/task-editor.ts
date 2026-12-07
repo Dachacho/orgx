@@ -37,7 +37,8 @@ import {
   cycleState,
   enterPastProperties,
   readNodeDeadline,
-  setDeadline
+  setDeadline,
+  toggleState
 } from './tasks'
 
 type Notice = ((message: string | null) => void) | undefined
@@ -111,6 +112,11 @@ function applyResult(
 
 function cycleAt(view: EditorView, headingFrom: number, notice: Notice): void {
   applyResult(view, cycleState(view.state.doc.toString(), headingFrom), 'input.state', notice)
+  view.focus()
+}
+
+function toggleAt(view: EditorView, headingFrom: number, notice: Notice): void {
+  applyResult(view, toggleState(view.state.doc.toString(), headingFrom), 'input.state', notice)
   view.focus()
 }
 
@@ -221,14 +227,14 @@ class StateBadgeWidget extends WidgetType {
     const badge = document.createElement('span')
     badge.className = 'state-badge'
     badge.dataset.state = this.state
-    badge.title = `State ${this.state} — click to cycle`
+    badge.title = this.state === 'TODO' ? 'Mark DONE' : 'Mark TODO'
     badge.textContent = this.state
 
     badge.addEventListener('mousedown', (event) => event.preventDefault())
     badge.addEventListener('click', (event) => {
       event.preventDefault()
       event.stopPropagation()
-      cycleAt(view, this.headingFrom, this.notice)
+      toggleAt(view, this.headingFrom, this.notice)
     })
 
     return badge

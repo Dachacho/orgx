@@ -102,7 +102,7 @@ test('a State cycle is one undo step', async () => {
   await app.close()
 })
 
-test('clicking the State badge cycles TODO → DONE → none as one undo step', async () => {
+test('clicking the State badge toggles TODO ↔ DONE cleanly as one undo step', async () => {
   const box = harness()
   boxes.push(box)
   const source = '## TODO Renew\nbody\n'
@@ -113,8 +113,8 @@ test('clicking the State badge cycles TODO → DONE → none as one undo step', 
   await expect.poll(() => file(box)).toBe('## DONE Renew\nbody\n')
 
   await window.locator('#editor .state-badge[data-state="DONE"]').click()
-  await expect.poll(() => file(box)).toBe('## Renew\nbody\n')
-  await expect(window.locator('#editor .state-badge')).toHaveCount(0)
+  await expect.poll(() => file(box)).toBe('## TODO Renew\nbody\n')
+  await expect(window.locator('#editor .state-badge[data-state="TODO"]')).toBeVisible()
 
   await window.keyboard.press(`${mod}+z`)
   await expect.poll(() => file(box)).toBe('## DONE Renew\nbody\n')
@@ -122,7 +122,7 @@ test('clicking the State badge cycles TODO → DONE → none as one undo step', 
   await app.close()
 })
 
-test('Ctrl/Cmd+D sets, edits and clears a deadline in place', async () => {
+test('Ctrl/Cmd+D sets, edits and clears a deadline in place (and adds TODO to a plain heading)', async () => {
   const box = harness()
   boxes.push(box)
   const source = '## Task\nbody\n'
@@ -138,28 +138,28 @@ test('Ctrl/Cmd+D sets, edits and clears a deadline in place', async () => {
 
   const first = parseDeadlineInput('dec 1')
   if (first === null) throw new Error('the test date should parse')
-  await expect.poll(() => file(box)).toBe(`## Task\ndeadline:: ${first}\nbody\n`)
+  await expect.poll(() => file(box)).toBe(`## TODO Task\ndeadline:: ${first}\nbody\n`)
 
-  // One undo removes the whole line again.
+  // One undo removes both TODO and the deadline line together.
   await window.keyboard.press(`${mod}+z`)
   await expect.poll(() => file(box)).toBe(source)
   await window.keyboard.press(`${mod}+Shift+z`)
-  await expect.poll(() => file(box)).toBe(`## Task\ndeadline:: ${first}\nbody\n`)
+  await expect.poll(() => file(box)).toBe(`## TODO Task\ndeadline:: ${first}\nbody\n`)
 
-  await clickHeading(window, '## Task')
+  await clickHeading(window, '## TODO Task')
   const edit = await openDeadline(window)
   await edit.fill('tomorrow')
   await edit.press('Enter')
 
   const second = parseDeadlineInput('tomorrow')
   if (second === null) throw new Error('the test date should parse')
-  await expect.poll(() => file(box)).toBe(`## Task\ndeadline:: ${second}\nbody\n`)
+  await expect.poll(() => file(box)).toBe(`## TODO Task\ndeadline:: ${second}\nbody\n`)
 
-  await clickHeading(window, '## Task')
+  await clickHeading(window, '## TODO Task')
   const clear = await openDeadline(window)
   await clear.fill('')
   await clear.press('Enter')
-  await expect.poll(() => file(box)).toBe(source)
+  await expect.poll(() => file(box)).toBe('## TODO Task\nbody\n')
 
   await app.close()
 })
@@ -365,7 +365,7 @@ test('a deadline lands under the caret Node, ahead of body text, and is one undo
 
   await expect
     .poll(() => file(box))
-    .toBe('## Parent\n### Child\ndeadline:: 2026-12-01\nchild body\n')
+    .toBe('## Parent\n### TODO Child\ndeadline:: 2026-12-01\nchild body\n')
 
   await window.keyboard.press(`${mod}+z`)
   await expect.poll(() => file(box)).toBe(source)

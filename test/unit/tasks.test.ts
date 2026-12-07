@@ -6,6 +6,7 @@ import {
   enterPastProperties,
   readNodeDeadline,
   setDeadline,
+  toggleState,
   type TaskResult
 } from '../../src/renderer/src/tasks'
 import { outlineHeadings } from '../../src/shared/markdown'
@@ -96,22 +97,38 @@ describe('cycleState', () => {
   })
 })
 
+describe('toggleState', () => {
+  it('toggles TODO ↔ DONE without stripping the State to none', () => {
+    const todo = '## TODO Renew\nbody\n'
+    const done = applied(todo, toggleState(todo, 0))
+    expect(done).toBe('## DONE Renew\nbody\n')
+    expect(applied(done, toggleState(done, 0))).toBe(todo)
+  })
+})
+
 describe('setDeadline', () => {
-  it('writes the property directly under the heading, before the body', () => {
+  it('writes the property directly under the heading and promotes a stateless heading to TODO', () => {
     const source = '## Task\nbody\n'
     expect(applied(source, setDeadline(source, after(source, '## Task'), '2026-12-01'))).toBe(
-      '## Task\ndeadline:: 2026-12-01\nbody\n'
+      '## TODO Task\ndeadline:: 2026-12-01\nbody\n'
+    )
+  })
+
+  it('keeps an existing DONE State when adding a deadline', () => {
+    const source = '## DONE Task\nbody\n'
+    expect(applied(source, setDeadline(source, 0, '2026-12-01'))).toBe(
+      '## DONE Task\ndeadline:: 2026-12-01\nbody\n'
     )
   })
 
   it('joins the end of an existing property block', () => {
     const source = '## Task\nid:: 7f3c1e2a\nbody\n'
     expect(applied(source, setDeadline(source, after(source, '## Task'), '2026-12-01'))).toBe(
-      '## Task\nid:: 7f3c1e2a\ndeadline:: 2026-12-01\nbody\n'
+      '## TODO Task\nid:: 7f3c1e2a\ndeadline:: 2026-12-01\nbody\n'
     )
   })
 
-  it('updates an existing deadline in place, keeping its separator', () => {
+  it('updates an existing deadline in place, keeping its separator and State', () => {
     const source = '## Task\ndeadline::someday\nbody\n'
     expect(applied(source, setDeadline(source, after(source, '## Task'), '2026-12-01'))).toBe(
       '## Task\ndeadline::2026-12-01\nbody\n'
@@ -136,31 +153,31 @@ describe('setDeadline', () => {
   it('writes a deadline at end of file with and without a trailing newline', () => {
     const bare = '## Task'
     expect(applied(bare, setDeadline(bare, 0, '2026-12-01'))).toBe(
-      '## Task\ndeadline:: 2026-12-01'
+      '## TODO Task\ndeadline:: 2026-12-01'
     )
 
     const newline = '## Task\n'
     expect(applied(newline, setDeadline(newline, 0, '2026-12-01'))).toBe(
-      '## Task\ndeadline:: 2026-12-01\n'
+      '## TODO Task\ndeadline:: 2026-12-01\n'
     )
   })
 
   it('appends after a property block that ends the file', () => {
     const source = '## Task\nid:: 7f3c1e2a\n'
     expect(applied(source, setDeadline(source, 0, '2026-12-01'))).toBe(
-      '## Task\nid:: 7f3c1e2a\ndeadline:: 2026-12-01\n'
+      '## TODO Task\nid:: 7f3c1e2a\ndeadline:: 2026-12-01\n'
     )
 
     const noNewline = '## Task\nid:: 7f3c1e2a'
     expect(applied(noNewline, setDeadline(noNewline, 0, '2026-12-01'))).toBe(
-      '## Task\nid:: 7f3c1e2a\ndeadline:: 2026-12-01'
+      '## TODO Task\nid:: 7f3c1e2a\ndeadline:: 2026-12-01'
     )
   })
 
   it('uses CRLF for a new line and removes the whole CRLF line when clearing', () => {
     const source = '## Task\r\nbody\r\n'
     expect(applied(source, setDeadline(source, 0, '2026-12-01'))).toBe(
-      '## Task\r\ndeadline:: 2026-12-01\r\nbody\r\n'
+      '## TODO Task\r\ndeadline:: 2026-12-01\r\nbody\r\n'
     )
 
     const withDeadline = '## Task\r\ndeadline:: 2026-12-01\r\nbody\r\n'
@@ -170,7 +187,7 @@ describe('setDeadline', () => {
   it('edits the Node under the caret, not the first heading', () => {
     const source = '# A\n# B\nbody\n'
     expect(applied(source, setDeadline(source, after(source, 'body'), '2026-12-01'))).toBe(
-      '# A\n# B\ndeadline:: 2026-12-01\nbody\n'
+      '# A\n# TODO B\ndeadline:: 2026-12-01\nbody\n'
     )
   })
 })
