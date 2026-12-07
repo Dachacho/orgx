@@ -6,6 +6,19 @@
   --root-rule: rgb(34 32 29 / 0.1);
   --keycap: rgb(34 32 29 / 0.05);
   --measure: 68ch;
+
+  /* Semantic tokens for State badges and deadlines (docs/design.md §1). */
+  --ink-muted: #59564e;
+  --ink-dim: #7a766d;
+  --hairline: rgb(28 27 24 / 0.08);
+  --hairline-strong: rgb(28 27 24 / 0.15);
+  --accent: #a63d1f;
+  --todo: #b53a18;
+  --todo-tint: rgb(181 58 24 / 0.11);
+  --done: #1f6b47;
+  --done-tint: rgb(31 107 71 / 0.11);
+  --danger: #b82e2e;
+  --danger-tint: rgb(184 46 46 / 0.1);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -15,6 +28,18 @@
     --dim: #7d766c;
     --root-rule: rgb(233 229 222 / 0.12);
     --keycap: rgb(233 229 222 / 0.07);
+
+    --ink-muted: #9e9a92;
+    --ink-dim: #7b776f;
+    --hairline: rgb(255 255 255 / 0.07);
+    --hairline-strong: rgb(255 255 255 / 0.13);
+    --accent: #e0a458;
+    --todo: #e87d5a;
+    --todo-tint: rgb(232 125 90 / 0.12);
+    --done: #6eb886;
+    --done-tint: rgb(110 184 134 / 0.12);
+    --danger: #e86c6c;
+    --danger-tint: rgb(232 108 108 / 0.12);
   }
 }
 
@@ -188,4 +213,131 @@ main {
 
 .reveal-message {
   color: var(--ink);
+}
+
+/* State & deadline (#5) */
+
+#editor .cm-outline-heading.cm-outline-done {
+  color: var(--ink-muted);
+}
+
+#editor .cm-outline-heading.cm-outline-done .cm-outline-hashes {
+  color: var(--ink-dim);
+}
+
+.state-badge,
+.cm-state-token {
+  display: inline-block;
+  margin: 0 0.35ch;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-family: ui-monospace, 'SF Mono', 'JetBrains Mono', monospace;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1.35;
+  vertical-align: 0.05em;
+  user-select: none;
+}
+
+.state-badge[data-state='TODO'],
+.cm-state-token.cm-state-todo {
+  color: var(--todo);
+  background: var(--todo-tint);
+}
+
+.state-badge[data-state='DONE'],
+.cm-state-token.cm-state-done {
+  color: var(--done);
+  background: var(--done-tint);
+}
+
+.state-badge {
+  cursor: pointer;
+}
+
+.state-badge-empty {
+  position: relative;
+  width: 1em;
+  height: 1em;
+  margin: 0 0 0 -1em;
+  padding: 0;
+  vertical-align: -0.15em;
+  background: transparent;
+  cursor: pointer;
+}
+
+.state-badge-empty::before {
+  content: '';
+  position: absolute;
+  inset: 0.3em;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 999px;
+}
+
+.state-badge-empty:hover::before {
+  border-color: var(--ink-muted);
+}
+
+.deadline-chip {
+  display: inline-block;
+  padding: 1px 6px;
+  border: 1px solid var(--hairline);
+  border-radius: 4px;
+  color: var(--ink-muted);
+  font-family: ui-monospace, 'SF Mono', 'JetBrains Mono', monospace;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+  vertical-align: 0.05em;
+  cursor: pointer;
+  user-select: none;
+}
+
+.deadline-chip[data-overdue='true'] {
+  border-color: transparent;
+  color: var(--danger);
+  background: var(--danger-tint);
+}
+
+.deadline-chip[data-parseable='false'] {
+  border-style: dotted;
+}
+
+.deadline-input {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.5ch;
+  font-family: ui-monospace, 'SF Mono', 'JetBrains Mono', monospace;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.deadline-input-label {
+  color: var(--ink-dim);
+  font-size: 11px;
+}
+
+.deadline-input-field {
+  min-width: 18ch;
+  padding: 0 0 1px;
+  border: 0;
+  border-bottom: 1px solid var(--hairline-strong);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  caret-color: var(--accent);
+  outline: none;
+}
+
+.deadline-input-field::placeholder {
+  color: var(--ink-dim);
+}
+
+.deadline-input-field:focus {
+  border-bottom-color: var(--accent);
+}
+
+.deadline-input-field[aria-invalid='true'] {
+  border-bottom-color: var(--danger);
 }

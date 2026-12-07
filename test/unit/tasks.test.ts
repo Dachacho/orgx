@@ -1,0 +1,164 @@
+import { describe, expect, it } from 'vitest'
+import { applyEdits } from '../../src/renderer/src/structure'
+import {
+  cycleState,
+  readNodeDeadline,
+  setDeadline,
+  type TaskResult
+} from '../../src/renderer/src/tasks'
+import { outlineHeadings } from '../../src/shared/markdown'
+
+function applied(source: string, result: TaskResult): string {
+  if (result === null || result.kind !== 'edit') {
+    throw new Error(`expected an edit, got ${JSON.stringify(result)}`)
+  }
+  return applyEdits(source, result.changes)
+}
+
+/** Put the caret just after `needle`; the needle must be unique. */
+function after(source: string, needle: string): number {
+  const index = source.indexOf(needle)
+  if (index === -1) throw new Error(`missing ${needle}`)
+  return index + needle.length
+}
+
+function cycle(source: string): string {
+  return applied(source, cycleState(source, after(source, source.split('\n')[0]!)))
+}
+
+describe('cycleState', () => {
+  it('cycles none → TODO → DONE → none on the heading line', () => {
+    const none = '## Renew the domain\nbody\n'
+
+    const todo = cycle(none)
+    expect(todo).toBe('## TODO Renew the domain\nbody\n')
+
+    const done = cycle(todo)
+    expect(done).toBe('## DONE Renew the domain\nbody\n')
+
+    expect(cycle(done)).toBe(none)
+  })
+
+  it('keeps the deadline and every other property when a Task is DONE', () => {
+    const source = '## TODO Renew\nid:: 7f3c1e2a\ndeadline:: 2026-12-01\nbody\n'
+
+    expect(cycle(source)).toBe('## DONE Renew\nid:: 7f3c1e2a\ndeadline:: 2026-12-01\nbody\n')
+  })
+
+  it('preserves an unparseable deadline line verbatim', () => {
+    const source = '## TODO Renew\ndeadline:: someday\nbody\n'
+    expect(cycle(source)).toBe('## DONE Renew\ndeadline:: someday\nbody\n')
+  })
+
+  it('keeps indentation, closing hashes and CRLF endings', () => {
+    expect(cycle('   ## Task\r\nbody\r\n')).toBe('   ## TODO Task\r\nbody\r\n')
+    expect(cycle('## TODO Task ##\r\n')).toBe('## DONE Task ##\r\n')
+    expect(cycle('## DONE Task ##\r\n')).toBe('## Task ##\r\n')
+  })
+
+  it('uses the title position, not a naive space split', () => {
+    expect(cycle('## TODO   Spaced title\n')).toBe('## DONE   Spaced title\n')
+    expect(cycle('## DONE   Spaced title\n')).toBe('## Spaced title\n')
+  })
+
+  it('does nothing before the first heading', () => {
+    const source = 'preamble\n## TODO Task\n'
+    expect(cycleState(source, 2)).toBeNull()
+  })
+})
+
+describe('setDeadline', () => {
+  it('writes the property directly under the heading, before the body', () => {
+    const source = '## Task\nbody\n'
+    expect(applied(source, setDeadline(source, after(source, '## Task'), '2026-12-01'))).toBe(
+      '## Task\ndeadline:: 2026-12-01\nbody\n'
+    )
+  })
+
+  it('joins the end of an existing property block', () => {
+    const source = '## Task\nid:: 7f3c1e2a\nbody\n'
+    expect(applied(source, setDeadline(source, after(source, '## Task'), '2026-12-01'))).toBe(
+      '## Task\nid:: 7f3c1e2a\ndeadline:: 2026-12-01\nbody\n'
+    )
+  })
+
+  it('updates an existing deadline in place, keeping its separator', () => {
+    const source = '## Task\ndeadline::someday\nbody\n'
+    expect(applied(source, setDeadline(source, after(source, '## Task'), '2026-12-01'))).toBe(
+      '## Task\ndeadline::2026-12-01\nbody\n'
+    )
+
+    const simple = '## Task\ndeadline:: 2026-01-01\nbody\n'
+    expect(applied(simple, setDeadline(simple, 0, '2026-12-01'))).toBe(
+      '## Task\ndeadline:: 2026-12-01\nbody\n'
+    )
+  })
+
+  it('clears the deadline line and leaves the rest alone', () => {
+    const source = '## Task\nid:: 7f3c1e2a\ndeadline:: 2026-12-01\nbody\n'
+    expect(applied(source, setDeadline(source, 0, null))).toBe('## Task\nid:: 7f3c1e2a\nbody\n')
+  })
+
+  it('reports a clear with no deadline as a no-op without touching the file', () => {
+    const source = '## Task\nbody\n'
+    expect(setDeadline(source, 0, null)).toMatchObject({ kind: 'noop' })
+  })
+
+  it('writes a deadline at end of file with and without a trailing newline', () => {
+    const bare = '## Task'
+    expect(applied(bare, setDeadline(bare, 0, '2026-12-01'))).toBe(
+      '## Task\ndeadline:: 2026-12-01'
+    )
+
+    const newline = '## Task\n'
+    expect(applied(newline, setDeadline(newline, 0, '2026-12-01'))).toBe(
+      '## Task\ndeadline:: 2026-12-01\n'
+    )
+  })
+
+  it('appends after a property block that ends the file', () => {
+    const source = '## Task\nid:: 7f3c1e2a\n'
+    expect(applied(source, setDeadline(source, 0, '2026-12-01'))).toBe(
+      '## Task\nid:: 7f3c1e2a\ndeadline:: 2026-12-01\n'
+    )
+
+    const noNewline = '## Task\nid:: 7f3c1e2a'
+    expect(applied(noNewline, setDeadline(noNewline, 0, '2026-12-01'))).toBe(
+      '## Task\nid:: 7f3c1e2a\ndeadline:: 2026-12-01'
+    )
+  })
+
+  it('uses CRLF for a new line and removes the whole CRLF line when clearing', () => {
+    const source = '## Task\r\nbody\r\n'
+    expect(applied(source, setDeadline(source, 0, '2026-12-01'))).toBe(
+      '## Task\r\ndeadline:: 2026-12-01\r\nbody\r\n'
+    )
+
+    const withDeadline = '## Task\r\ndeadline:: 2026-12-01\r\nbody\r\n'
+    expect(applied(withDeadline, setDeadline(withDeadline, 0, null))).toBe('## Task\r\nbody\r\n')
+  })
+
+  it('edits the Node under the caret, not the first heading', () => {
+    const source = '# A\n# B\nbody\n'
+    expect(applied(source, setDeadline(source, after(source, 'body'), '2026-12-01'))).toBe(
+      '# A\n# B\ndeadline:: 2026-12-01\nbody\n'
+    )
+  })
+})
+
+describe('readNodeDeadline', () => {
+  it('finds the deadline in the property block and not body text', () => {
+    const source = '## Task\ndeadline:: 2026-12-01\n\nbody deadline:: 1999-01-01\n'
+    const [heading] = outlineHeadings(source)
+    if (heading === undefined) throw new Error('missing heading')
+
+    const deadline = readNodeDeadline(source, heading)
+    expect(deadline).not.toBeNull()
+    expect(source.slice(deadline!.valueFrom, deadline!.textEnd)).toBe('2026-12-01')
+
+    const bodyOnly = '## Task\n\nbody deadline:: 1999-01-01\n'
+    const [bodyHeading] = outlineHeadings(bodyOnly)
+    if (bodyHeading === undefined) throw new Error('missing heading')
+    expect(readNodeDeadline(bodyOnly, bodyHeading)).toBeNull()
+  })
+})

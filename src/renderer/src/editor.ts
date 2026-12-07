@@ -20,6 +20,7 @@ import {
   promoteNode,
   type StructuralResult
 } from './structure'
+import { taskExtensions, taskKeymap } from './task-editor'
 import { restoreState, snapshotState, type UndoSnapshot } from './undo-snapshot'
 
 export interface OutlineEditorOptions {
@@ -131,6 +132,7 @@ export function createOutlineEditor(options: OutlineEditorOptions): OutlineEdito
   const extensions: Extension = [
     keymap.of([
       ...structureKeymap(options.onNotice),
+      ...taskKeymap(options.onNotice),
       ...historyKeymap,
       ...foldKeymap,
       ...defaultKeymap
@@ -144,6 +146,7 @@ export function createOutlineEditor(options: OutlineEditorOptions): OutlineEdito
       'aria-label': 'Document'
     }),
     outlineExtensions,
+    taskExtensions(options.onNotice),
     EditorView.updateListener.of((update) => {
       if (update.docChanged) options.onDocChange(update.state.doc.toString())
     })
