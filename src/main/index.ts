@@ -1,7 +1,14 @@
 import { app, BrowserWindow, ipcMain } from 'electron'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { IPC } from '../shared/api'
+import { join } from 'node:path'
+import { IPC, isDocumentStamp } from '../shared/api'
+import {
+  assertInsideWorkspace,
+  flushDocument,
+  readDocumentSnapshot,
+  saveConflictCopy,
+  saveDocument,
+  stampOfSnapshot
+} from './atomic-save'
 import {
   inspectStoredWorkspace,
   openWorkspace,
@@ -66,25 +73,67 @@ function createWindow(): void {
   }
 }
 
+function resolveWorkspaceDocument(documentPath: string): string {
+  if (opened === null) throw new Error('no workspace was opened')
+  return assertInsideWorkspace(opened.workspace, documentPath)
+}
+
 function registerIpc(): void {
   ipcMain.handle(IPC.launch, () => ({ notice: launchNotice }))
 
   ipcMain.handle(IPC.bootstrap, async () => {
     if (opened === null) opened = await openedReady
     if (opened === null) throw new Error('no workspace was opened')
+    const snapshot = readDocumentSnapshot(opened.documentPath)
     return {
       documentPath: opened.documentPath,
-      text: opened.exists ? readFileSync(opened.documentPath, 'utf8') : '',
-      exists: opened.exists
+      text: snapshot.text,
+      exists: snapshot.exists,
+      stamp: stampOfSnapshot(snapshot)
     }
   })
 
-  ipcMain.handle(IPC.write, (_event, text: unknown) => {
-    if (opened === null || typeof text !== 'string') return
-    mkdirSync(dirname(opened.documentPath), { recursive: true })
-    // Naive write on purpose: ticket 05 replaces this with the atomic saver.
-    writeFileSync(opened.documentPath, text, 'utf8')
-    opened.exists = true
+  ipcMain.handle(IPC.read, (_event, documentPath: unknown) => {
+    if (typeof documentPath !== 'string') throw new Error('doc:read expects a path')
+    return readDocumentSnapshot(resolveWorkspaceDocument(documentPath))
+  })
+
+  ipcMain.handle(
+    IPC.write,
+    (_event, documentPath: unknown, text: unknown, expected: unknown) => {
+      if (
+        typeof documentPath !== 'string' ||
+        typeof text !== 'string' ||
+        !isDocumentStamp(expected)
+      ) {
+        throw new Error('doc:write expects a path, text and stamp')
+      }
+
+      return saveDocument(resolveWorkspaceDocument(documentPath), text, expected)
+    }
+  )
+
+  ipcMain.handle(IPC.saveCopy, (_event, documentPath: unknown, text: unknown) => {
+    if (typeof documentPath !== 'string' || typeof text !== 'string') {
+      throw new Error('doc:save-copy expects a path and text')
+    }
+    return saveConflictCopy(resolveWorkspaceDocument(documentPath), text)
+  })
+
+  ipcMain.on(IPC.flushWrite, (event, documentPath: unknown, text: unknown, expected: unknown) => {
+    if (
+      typeof documentPath !== 'string' ||
+      typeof text !== 'string' ||
+      !isDocumentStamp(expected)
+    ) {
+      event.returnValue = null
+      return
+    }
+    try {
+      event.returnValue = flushDocument(resolveWorkspaceDocument(documentPath), text, expected)
+    } catch {
+      event.returnValue = null
+    }
   })
 
   ipcMain.on(IPC.editable, () => {

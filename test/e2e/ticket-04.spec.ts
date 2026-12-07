@@ -1,10 +1,12 @@
 import { expect, test, type Page } from '@playwright/test'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import {
   cleanupBoxes,
   editorText,
   harness,
   open,
+  readTextOrEmpty,
   todayFile,
   typeInEditor,
   type Harness
@@ -27,12 +29,12 @@ function line(window: Page, text: string) {
 async function start(box: Harness, source: string) {
   const opened = await open(box)
   await typeInEditor(opened.window, source)
-  await expect.poll(() => readFileSync(todayFile(box.workspace), 'utf8')).toBe(source)
+  await expect.poll(() => file(box)).toBe(source)
   return opened
 }
 
 function file(box: Harness): string {
-  return readFileSync(todayFile(box.workspace), 'utf8')
+  return readTextOrEmpty(todayFile(box.workspace))
 }
 
 test('Alt+Enter on a heading makes a same-level sibling beneath the whole Node', async () => {
@@ -253,6 +255,126 @@ test('a folded subtree stays folded when it is promoted past a sibling', async (
   await expect(marker(window, 2)).toHaveAttribute('data-folded', 'true')
   expect(await editorText(window)).not.toContain('b body')
   expect(await editorText(window)).not.toContain('## B child')
+
+  await app.close()
+})
+
+/** Wait until the debounced atomic write has reached the file, then read it. */
+async function savedFile(box: Harness, expected: string): Promise<void> {
+  await expect.poll(() => file(box)).toBe(expected)
+}
+
+async function startConflict(
+  box: Harness
+): Promise<{ app: Awaited<ReturnType<typeof open>>['app']; window: Page }> {
+  const opened = await open(box)
+  const { app, window } = opened
+
+  await typeInEditor(window, 'mine')
+  await savedFile(box, 'mine')
+
+  // Move the caret before the disk changes, so the next keystroke is the only
+  // thing that makes the buffer dirty.
+  await window.keyboard.press('Meta+ArrowDown')
+  writeFileSync(todayFile(box.workspace), 'theirs\n', 'utf8')
+
+  await window.keyboard.type(' dirty')
+  await window.evaluate(() => document.defaultView?.dispatchEvent(new Event('focus')))
+
+  await expect(window.locator('#banner')).toBeVisible()
+  await expect(window.locator('#banner')).toContainText('File changed on disk')
+  await expect(window.locator('#banner [data-action="reload"]')).toBeVisible()
+  await expect(window.locator('#banner [data-action="copy"]')).toBeVisible()
+
+  return opened
+}
+
+test('the Reveal line says Saved once the atomic write lands', async () => {
+  const box = harness()
+  boxes.push(box)
+
+  const { app, window } = await open(box)
+  await typeInEditor(window, 'first line')
+  await savedFile(box, 'first line')
+
+  const save = window.locator('#reveal .reveal-save')
+  await expect(save).toBeVisible()
+  await expect(save).toHaveAttribute('data-state', 'saved')
+  await expect(save).toHaveText('Saved')
+
+  await app.close()
+})
+
+test('an external edit reloads silently when the buffer is clean', async () => {
+  const box = harness()
+  boxes.push(box)
+
+  const { app, window } = await open(box)
+  await typeInEditor(window, 'mine')
+  await savedFile(box, 'mine')
+
+  writeFileSync(todayFile(box.workspace), 'theirs\n', 'utf8')
+  await window.evaluate(() => document.defaultView?.dispatchEvent(new Event('focus')))
+
+  await expect.poll(() => editorText(window)).toContain('theirs')
+  await expect(window.locator('#banner')).toBeHidden()
+
+  // The reloaded bytes are the new baseline, so the next write keeps them.
+  await window.keyboard.press('Meta+ArrowDown')
+  await window.keyboard.type(' again')
+  await expect.poll(() => file(box)).toBe('theirs\n again')
+
+  await app.close()
+})
+
+test('an external edit never clobbers a dirty buffer, and Reload follows the disk', async () => {
+  const box = harness()
+  boxes.push(box)
+
+  const { app, window } = await startConflict(box)
+
+  // Give the debounce timer every chance to write the wrong bytes.
+  await window.waitForTimeout(1200)
+  expect(file(box)).toBe('theirs\n')
+  expect(await editorText(window)).toContain('mine dirty')
+
+  await window.locator('#banner [data-action="reload"]').click()
+
+  await expect(window.locator('#banner')).toBeHidden()
+  await expect.poll(() => editorText(window)).toContain('theirs')
+  expect(file(box)).toBe('theirs\n')
+  await expect(window.locator('#reveal .reveal-save')).toHaveText('Saved')
+
+  await app.close()
+})
+
+test('Save as copy keeps both the buffer and the external edit, then saves beside them', async () => {
+  const box = harness()
+  boxes.push(box)
+
+  const { app, window } = await startConflict(box)
+
+  await window.locator('#banner [data-action="copy"]').click()
+  await expect(window.locator('#banner')).toBeHidden()
+
+  const files = readdirSync(box.workspace)
+  const copyName = files.find((name) =>
+    / \(conflict \d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}\)\.md$/.test(name)
+  )
+  expect(copyName).toBeDefined()
+  if (copyName === undefined) throw new Error('no conflict copy was written')
+
+  const copyPath = join(box.workspace, copyName)
+  expect(readFileSync(copyPath, 'utf8')).toBe('mine dirty')
+  expect(file(box)).toBe('theirs\n')
+  await expect(window.locator('#reveal .reveal-save')).toHaveText('Saved')
+
+  // The copy is the live Document now; later writes must not touch the original.
+  await window.locator('#editor .cm-content').click()
+  await window.keyboard.press('Meta+ArrowDown')
+  await window.keyboard.type('!')
+  await expect.poll(() => readFileSync(copyPath, 'utf8')).toBe('mine dirty!')
+  expect(file(box)).toBe('theirs\n')
 
   await app.close()
 })

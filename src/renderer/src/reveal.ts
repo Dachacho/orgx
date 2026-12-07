@@ -1,3 +1,5 @@
+import type { SaveState } from './save-controller'
+
 /** One action the reveal line can offer, with the keys that reach it. */
 export interface RevealCommand {
   /** Stable name, so a test or a later ticket can find the action. */
@@ -52,9 +54,15 @@ function renderCommand(command: RevealCommand, index: number): HTMLElement[] {
  * The one dimmed line at the bottom of the window. It lists the commands for
  * the current focus context and switches when focus enters an element that
  * declares its zone, so an overlay can take the line over and hand it back.
+ *
+ * The left edge belongs to save state. It stays put while the commands on the
+ * right change, and it is announced politely rather than interrupting.
  */
 export class RevealLine {
   private message: HTMLElement | null = null
+  private lastSave: SaveState | null = null
+  private readonly save: HTMLElement
+  private readonly commands: HTMLElement
 
   private readonly handleFocusIn = (event: FocusEvent): void => {
     const zone = revealZoneOf(event.target)
@@ -65,7 +73,17 @@ export class RevealLine {
     private readonly element: HTMLElement,
     private readonly contexts: RevealContexts,
     private readonly fallback: string
-  ) {}
+  ) {
+    this.save = document.createElement('span')
+    this.save.className = 'reveal-save'
+    this.save.setAttribute('aria-live', 'polite')
+    this.save.hidden = true
+
+    this.commands = document.createElement('span')
+    this.commands.className = 'reveal-commands'
+
+    this.element.replaceChildren(this.save, this.commands)
+  }
 
   start(): void {
     document.addEventListener('focusin', this.handleFocusIn)
@@ -78,9 +96,47 @@ export class RevealLine {
 
     this.clear()
     this.element.dataset.revealContext = context
-    this.element.replaceChildren(
+    this.commands.replaceChildren(
       ...commands.flatMap((command, index) => renderCommand(command, index))
     )
+  }
+
+  /** The quiet save indicator: `Saved`, or a persistent failure reason. */
+  setSaveState(state: SaveState): void {
+    if (
+      this.lastSave !== null &&
+      this.lastSave.kind === state.kind &&
+      (state.kind !== 'error' ||
+        (this.lastSave.kind === 'error' && this.lastSave.reason === state.reason))
+    ) {
+      return
+    }
+    this.lastSave = state
+    this.save.replaceChildren()
+
+    if (state.kind === 'idle') {
+      this.save.hidden = true
+      this.save.removeAttribute('data-state')
+      return
+    }
+
+    const dot = document.createElement('span')
+    dot.className = 'reveal-save-dot'
+    dot.setAttribute('aria-hidden', 'true')
+
+    const text = document.createElement('span')
+    text.className = 'reveal-save-text'
+
+    if (state.kind === 'saved') {
+      this.save.dataset.state = 'saved'
+      text.textContent = 'Saved'
+    } else {
+      this.save.dataset.state = 'error'
+      text.textContent = `Not saved — ${state.reason}`
+    }
+
+    this.save.append(dot, text)
+    this.save.hidden = false
   }
 
   /**
@@ -94,7 +150,7 @@ export class RevealLine {
     message.className = 'reveal-message'
     message.setAttribute('role', 'status')
     message.textContent = text
-    this.element.prepend(message)
+    this.commands.prepend(message)
     this.message = message
   }
 

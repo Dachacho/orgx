@@ -5,7 +5,7 @@ import {
   isolateHistory
 } from '@codemirror/commands'
 import { foldEffect } from '@codemirror/language'
-import { EditorState, type Extension } from '@codemirror/state'
+import { EditorState, Transaction, type Extension } from '@codemirror/state'
 import { EditorView, keymap, type KeyBinding } from '@codemirror/view'
 import {
   foldKeymap,
@@ -40,6 +40,13 @@ export interface OutlineEditor {
   start: () => void
   /** The state to persist for undo, serialized only when a write is due. */
   snapshot: () => UndoSnapshot
+  /** The buffer right now, as the bytes a save would write. */
+  text: () => string
+  /**
+   * Replace the buffer after the disk changed under a clean editor. The
+   * caret is clamped into the new text and the change never enters undo.
+   */
+  replaceDoc: (text: string) => void
 }
 
 /**
@@ -170,6 +177,19 @@ export function createOutlineEditor(options: OutlineEditorOptions): OutlineEdito
       }
       view.focus()
     },
-    snapshot: () => snapshotState(view.state)
+    snapshot: () => snapshotState(view.state),
+    text: () => view.state.doc.toString(),
+    replaceDoc: (text: string) => {
+      const current = view.state.doc
+      if (current.toString() === text) return
+
+      const head = Math.min(view.state.selection.main.head, text.length)
+      view.dispatch({
+        changes: { from: 0, to: current.length, insert: text },
+        selection: { anchor: head },
+        scrollIntoView: true,
+        annotations: Transaction.addToHistory.of(false)
+      })
+    }
   }
 }

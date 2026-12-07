@@ -62,6 +62,19 @@ export function countLines(file: string): number {
   }
 }
 
+/**
+ * A Document's text, or '' while its debounced save has not created the file
+ * yet. Polling a path that may not exist is a timing detail, not a failed
+ * assertion.
+ */
+export function readTextOrEmpty(file: string): string {
+  try {
+    return readFileSync(file, 'utf8')
+  } catch {
+    return ''
+  }
+}
+
 export async function open(
   box: Harness,
   workspace: string = box.workspace

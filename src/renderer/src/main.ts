@@ -1,13 +1,16 @@
 import type { BootstrapState, OrgxApi } from '../../shared/api'
+import { SaveBanner } from './banner'
 import { REVEAL_CONTEXTS } from './commands'
 import { createOutlineEditor } from './editor'
 import { RevealLine } from './reveal'
+import { createSaveController, type SaveController } from './save-controller'
 import { createUndoPersistence, type UndoPersistence } from './undo-persistence'
 import './style.css'
 
 const editorElement = document.querySelector('#editor')
 const noticeElement = document.querySelector('#notice')
 const revealElement = document.querySelector('#reveal')
+const bannerElement = document.querySelector('#banner')
 const rootElement = document.querySelector('#app')
 
 if (!(editorElement instanceof HTMLDivElement)) {
@@ -19,12 +22,16 @@ if (!(noticeElement instanceof HTMLDivElement)) {
 if (!(revealElement instanceof HTMLDivElement)) {
   throw new Error('shell markup is missing: #reveal')
 }
+if (!(bannerElement instanceof HTMLDivElement)) {
+  throw new Error('shell markup is missing: #banner')
+}
 if (!(rootElement instanceof HTMLDivElement)) {
   throw new Error('shell markup is missing: #app')
 }
 
 const editorParent = editorElement
 const notice = noticeElement
+const bannerParent = bannerElement
 const reveal = new RevealLine(revealElement, REVEAL_CONTEXTS, 'outline')
 const root = rootElement
 
@@ -56,15 +63,24 @@ async function start(): Promise<void> {
   }
 
   let undo: UndoPersistence | null = null
+  let save: SaveController | null = null
+
+  // An external reload rewrites the buffer but is not an edit: it must not
+  // mark the Document dirty or add a step to undo.
+  let applyingReload = false
+
+  const banner = new SaveBanner(bannerParent, {
+    onReload: () => void save?.reloadFromDisk(),
+    onSaveCopy: () => void save?.saveAsCopy()
+  })
 
   const editor = createOutlineEditor({
     parent: editorParent,
     doc: state.text,
     history: restoredUndo,
-    onDocChange: (text) => {
-      // Naive on purpose: ticket 05 replaces this with debounced atomic saves.
-      // Ticket 01 only owes the file's existence: it appears on the first keystroke.
-      void api.write(text)
+    onDocChange: () => {
+      if (applyingReload) return
+      save?.touch()
       undo?.touch()
     },
     onNotice: (message) => {
@@ -73,11 +89,42 @@ async function start(): Promise<void> {
     }
   })
 
+  save = createSaveController({
+    api,
+    documentPath: state.documentPath,
+    initialStamp: state.stamp,
+    getText: editor.text,
+    onState: (saveState) => reveal.setSaveState(saveState),
+    onConflict: (conflict) => {
+      if (conflict === null) banner.hide()
+      else banner.show(conflict.disk.exists ? 'File changed on disk' : 'File removed on disk')
+    },
+    onReload: (text) => {
+      applyingReload = true
+      editor.replaceDoc(text)
+      applyingReload = false
+    },
+    onSavedCopy: (savedPath) => {
+      const name = savedPath.split(/[/\\]/).pop() ?? savedPath
+      reveal.flash(`Saved as ${name}`)
+      undo = createUndoPersistence(api, savedPath, editor.snapshot)
+    }
+  })
+
   undo = createUndoPersistence(api, state.documentPath, editor.snapshot)
-  window.addEventListener('pagehide', undo.flush)
-  window.addEventListener('beforeunload', undo.flush)
+
+  window.addEventListener('blur', () => save?.flush())
+  window.addEventListener('focus', () => void save?.checkExternal())
+
+  const flushBeforeWindowGoes = (): void => {
+    save?.flushSync()
+    undo?.flush()
+  }
+  window.addEventListener('pagehide', flushBeforeWindowGoes)
+  window.addEventListener('beforeunload', flushBeforeWindowGoes)
 
   reveal.start()
+  reveal.setSaveState({ kind: 'idle' })
   editor.start()
 
   root.dataset.ready = 'true'
