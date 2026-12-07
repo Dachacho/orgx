@@ -12,7 +12,7 @@
 
 ## Delegation
 
-- **Lead (Gemini 4 Neon)** owns specs, design decisions, frontier selection, and final review.
+- **Lead (main thread)** owns specs, design decisions, frontier selection, and final review.
 - **Worker (`opencode-go/deepseek-v4.1-flash`)** takes implementation, codebase exploration, and mechanical cleanups. Use `isolation: "worktree"` for code tickets; `variant: "low"` for exploration/docs, `"high"` for implementation/review, `"max"` for tricky debugging.
 - **Worker exit contract:** read the GitHub issue, its parent spec, `GLOSSARY.md`, and relevant `docs/adr/`; build with TDD; run `npm run verify` until green; commit on the worktree branch referencing `Closes #<N>`; return a concise summary.
 
