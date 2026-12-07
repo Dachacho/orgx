@@ -219,6 +219,51 @@ describe('Workspace Index', () => {
     expect(index.search('absent')).toEqual([])
   })
 
+  it('exposes Link targets and Backlinks without a second store', () => {
+    const { workspace, cache } = box()
+    writeFileSync(
+      join(workspace, 'Alpha.md'),
+      '# Alpha\n## Renew\nid:: renew-id\n',
+      'utf8'
+    )
+    writeFileSync(
+      join(workspace, 'Beta.md'),
+      '# Beta\nSee [[Alpha#Renew]] and [[id:renew-id]].\n',
+      'utf8'
+    )
+
+    const index = createWorkspaceIndex({ workspace, cacheFile: cache })
+    expect(
+      index.linkTargets().map((target) => [
+        target.kind,
+        target.documentTitle,
+        target.title,
+        target.id
+      ])
+    ).toEqual([
+      ['document', 'Alpha', 'Alpha', null],
+      ['node', 'Alpha', 'Alpha', null],
+      ['node', 'Alpha', 'Renew', 'renew-id'],
+      ['document', 'Beta', 'Beta', null],
+      ['node', 'Beta', 'Beta', null]
+    ])
+
+    const backlinks = index.backlinks(join(workspace, 'Alpha.md'))
+    expect(backlinks).toHaveLength(2)
+    expect(backlinks[0]).toMatchObject({
+      documentPath: join(workspace, 'Beta.md'),
+      documentTitle: 'Beta',
+      heading: 'Beta',
+      headingPath: '',
+      target: 'Alpha#Renew',
+      snippet: 'See [[Alpha#Renew]] and [[id:renew-id]].',
+      line: 1
+    })
+    expect(backlinks[0]?.offset).toBe(
+      readFileSync(join(workspace, 'Beta.md'), 'utf8').indexOf('[[Alpha#Renew]]')
+    )
+  })
+
   it('lists Document and Node heading switcher items', () => {
     const { workspace, cache } = box()
     writeFileSync(join(workspace, 'Work.md'), '# Project\n## Child\nbody\n', 'utf8')

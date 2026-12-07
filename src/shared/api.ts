@@ -1,4 +1,7 @@
 import { isNumberOrNull, isRecord, isStringOrNull } from './guards'
+import type { BacklinkRecord, LinkTargetRecord } from './links'
+
+export type { BacklinkRecord, LinkTargetRecord } from './links'
 
 export interface LaunchState {
   notice: string | null
@@ -129,6 +132,10 @@ export interface OrgxApi {
   switcherItems(): Promise<SwitcherRecord[]>
   /** Full-text search over the disposable Workspace Index. */
   search(query: string): Promise<SearchRecord[]>
+  /** Every Document and Node heading `[[...]]` autocomplete can offer. */
+  linkTargets(): Promise<LinkTargetRecord[]>
+  /** Every incoming Link to a Document or one of its Nodes. */
+  backlinks(documentPath: string): Promise<BacklinkRecord[]>
   /** Create `<title>.md`, never overwriting an existing Document. */
   createDocument(title: string, text: string): Promise<CreateDocumentResult>
   /** Rename a Document with one filesystem rename. */
@@ -329,6 +336,61 @@ export function parseSearchRecords(input: unknown): SearchRecord[] {
   })
 }
 
+export function parseLinkTargetRecords(input: unknown): LinkTargetRecord[] {
+  return parseArray(input, 'links').map((entry) => {
+    if (!isRecord(entry)) throw new Error('links: each entry must be an object')
+
+    const kind = entry.kind
+    if (kind !== 'document' && kind !== 'node') {
+      throw new Error('links: kind must be "document" or "node"')
+    }
+
+    const level = entry.level
+    if (level !== null && (typeof level !== 'number' || !Number.isFinite(level))) {
+      throw new Error('links: level must be a number or null')
+    }
+
+    const id = entry.id
+    if (id !== null && typeof id !== 'string') {
+      throw new Error('links: id must be a string or null')
+    }
+
+    return {
+      kind,
+      documentPath: requireString(entry, 'documentPath', 'links'),
+      documentTitle: requireString(entry, 'documentTitle', 'links'),
+      title: requireString(entry, 'title', 'links'),
+      headingPath: requireString(entry, 'headingPath', 'links'),
+      level,
+      id,
+      offset: requireFinite(entry, 'offset', 'links'),
+      line: requireFinite(entry, 'line', 'links')
+    }
+  })
+}
+
+export function parseBacklinkRecords(input: unknown): BacklinkRecord[] {
+  return parseArray(input, 'backlinks').map((entry) => {
+    if (!isRecord(entry)) throw new Error('backlinks: each entry must be an object')
+
+    const heading = entry.heading
+    if (heading !== null && typeof heading !== 'string') {
+      throw new Error('backlinks: heading must be a string or null')
+    }
+
+    return {
+      documentPath: requireString(entry, 'documentPath', 'backlinks'),
+      documentTitle: requireString(entry, 'documentTitle', 'backlinks'),
+      heading,
+      headingPath: requireString(entry, 'headingPath', 'backlinks'),
+      target: requireString(entry, 'target', 'backlinks'),
+      snippet: requireString(entry, 'snippet', 'backlinks'),
+      line: requireFinite(entry, 'line', 'backlinks'),
+      offset: requireFinite(entry, 'offset', 'backlinks')
+    }
+  })
+}
+
 export function parseCreateDocumentResult(input: unknown): CreateDocumentResult {
   if (!isRecord(input)) throw new Error('create: expected an object')
   const kind = input.kind
@@ -398,6 +460,8 @@ export const IPC = {
   listDocuments: 'doc:list',
   switcher: 'nav:switcher',
   search: 'nav:search',
+  linkTargets: 'nav:link-targets',
+  backlinks: 'nav:backlinks',
   create: 'doc:create',
   rename: 'doc:rename',
   prefsRead: 'prefs:read',
