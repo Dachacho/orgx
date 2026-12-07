@@ -9,6 +9,7 @@ import {
   type OpenedWorkspace
 } from './session'
 import { writeStartupLog } from './startup'
+import { createUndoStore } from './undo-store'
 import { createConfigStore } from './workspace'
 
 const processStart = performance.now()
@@ -19,6 +20,7 @@ const testHooks = !app.isPackaged
 if (testHooks && process.env.ORGX_USER_DATA) app.setPath('userData', process.env.ORGX_USER_DATA)
 
 const configStore = createConfigStore(join(app.getPath('userData'), 'config.json'))
+const undoStore = createUndoStore(join(app.getPath('userData'), 'undo'))
 
 let opened: OpenedWorkspace | null = null
 let settleOpened: (value: OpenedWorkspace | null) => void = () => {}
@@ -93,10 +95,22 @@ function registerIpc(): void {
       editable: Math.round(now)
     })
   })
+
+  ipcMain.handle(IPC.undoLoad, (_event, documentPath: unknown) => {
+    if (typeof documentPath !== 'string') return null
+    return undoStore.load(documentPath)
+  })
+
+  ipcMain.on(IPC.undoSave, (event, documentPath: unknown, state: unknown) => {
+    if (typeof documentPath === 'string') undoStore.save(documentPath, state)
+    // A sendSync caller waits for this; a plain send ignores it.
+    event.returnValue = null
+  })
 }
 
 void app.whenReady().then(async () => {
   registerIpc()
+  undoStore.prune()
 
   const stored = inspectStoredWorkspace(configStore)
   launchNotice = stored.kind === 'missing' ? stored.notice : null

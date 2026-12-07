@@ -185,3 +185,7 @@ main {
 .reveal-separator {
   opacity: 0.6;
 }
+
+.reveal-message {
+  color: var(--ink);
+}

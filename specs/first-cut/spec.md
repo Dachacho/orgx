@@ -105,14 +105,13 @@ The mechanism behind each promise lives in its ticket, not here.
 
 ## Keyboard
 
-Plain keys, no modes. Every action has a key; the mouse is a parallel path, never the only path.
+Plain keys, no modes. Every action has a key; the mouse is a parallel path, never the only path. Reordering is the one deliberate exception in this cut: it is a drag (ticket 12), and its key follows once the drag gesture is settled.
 
 | Key | Action |
 |---|---|
-| `Enter` | new sibling Node beneath the current one |
-| `Shift+Enter` | soft break inside the current body |
+| `Enter` | new line inside the current Node's body |
+| `Alt+Enter` | new sibling Node beneath the current one |
 | `Tab` / `Shift+Tab` | demote / promote the current Node |
-| `Alt+Up` / `Alt+Down` | move the Node among its siblings |
 | `Alt+Left` / `Alt+Right` | fold / unfold the current subtree; the fold marker is also clickable |
 | `Ctrl/Cmd+Enter` | cycle State: none → TODO → DONE → none |
 | `Ctrl/Cmd+F` | search |
@@ -133,4 +132,4 @@ A stranger can open the app and produce a paragraph without being told anything.
 
 ## Open questions
 
-- **Undo persistence.** Restart-surviving undo is in the keyboard table; the storage and retention for it are not yet chosen.
+- **Undo persistence.** Resolved in [ADR 0005](../../docs/adr/0005-undo-history-in-user-data.md): one snapshot per Document in `userData/undo`, restored only when the file is byte-identical, newest 100 retained.

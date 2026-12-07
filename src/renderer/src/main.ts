@@ -2,6 +2,7 @@ import type { BootstrapState, OrgxApi } from '../../shared/api'
 import { REVEAL_CONTEXTS } from './commands'
 import { createOutlineEditor } from './editor'
 import { RevealLine } from './reveal'
+import { createUndoPersistence, type UndoPersistence } from './undo-persistence'
 import './style.css'
 
 const editorElement = document.querySelector('#editor')
@@ -44,18 +45,40 @@ async function start(): Promise<void> {
   }
 
   const state: BootstrapState = await api.bootstrap()
+
+  let restoredUndo: unknown = null
+  try {
+    restoredUndo = await api.loadUndo(state.documentPath)
+  } catch {
+    // A corrupt undo file is not a reason to fail to start. The document is
+    // still the source of truth; the next edit writes a fresh undo snapshot.
+    restoredUndo = null
+  }
+
+  let undo: UndoPersistence | null = null
+
   const editor = createOutlineEditor({
     parent: editorParent,
     doc: state.text,
+    history: restoredUndo,
     onDocChange: (text) => {
       // Naive on purpose: ticket 05 replaces this with debounced atomic saves.
       // Ticket 01 only owes the file's existence: it appears on the first keystroke.
       void api.write(text)
+      undo?.touch()
+    },
+    onNotice: (message) => {
+      if (message === null) reveal.clear()
+      else reveal.flash(message)
     }
   })
 
+  undo = createUndoPersistence(api, state.documentPath, editor.snapshot)
+  window.addEventListener('pagehide', undo.flush)
+  window.addEventListener('beforeunload', undo.flush)
+
   reveal.start()
-  editor.focusEnd()
+  editor.start()
 
   root.dataset.ready = 'true'
   api.editable()

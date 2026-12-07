@@ -98,4 +98,35 @@ describe('RevealLine', () => {
     expect(revealZoneOf(document.body)).toBeNull()
     expect(revealZoneOf(null)).toBeNull()
   })
+
+  it('explains a no-op in one line without dropping the commands', () => {
+    const { element } = mount()
+
+    line?.flash('Already first among its siblings — nothing to nest under.')
+
+    expect(element.textContent).toContain('Already first among its siblings')
+    expect(element.querySelectorAll('[data-command]')).toHaveLength(2)
+  })
+
+  it('clears the explanation when focus moves to another context', () => {
+    const { element, overlay } = mount()
+    line?.flash('A one-line explanation')
+
+    focusIn(overlay)
+
+    expect(element.textContent).not.toContain('A one-line explanation')
+    expect(element.textContent).toContain('Close')
+  })
+
+  it('keeps the explanation until the next command or context', () => {
+    const { element } = mount()
+    line?.flash('A one-line explanation')
+
+    expect(element.textContent).toContain('A one-line explanation')
+
+    line?.clear()
+
+    expect(element.textContent).not.toContain('A one-line explanation')
+    expect(element.textContent).toContain('Fold')
+  })
 })
