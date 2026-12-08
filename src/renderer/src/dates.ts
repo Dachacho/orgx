@@ -19,7 +19,8 @@ interface CalendarDay {
 }
 
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/
-const MONTH_DAY = /^([a-z]+)\.?[ \t]+(\d{1,2})(?:st|nd|rd|th)?$/
+const MONTH_DAY =
+  /^([a-z]+)\.?[ \t]+(\d{1,2})(?:st|nd|rd|th)?(?:[ \t]*,[ \t]*(\d{4})|[ \t]+(\d{4}))?$/
 const NEXT_WEEKDAY = /^next[ \t]+([a-z]+)$/
 
 const MONTH_NAMES = [
@@ -67,10 +68,15 @@ const WEEKDAY_WORDS = alternation(WEEKDAY_NAMES)
  * The boundaries exclude alphanumerics and hyphens, so `2026-12-01-v2`,
  * `ticket-2026-12-01` and `dec 11-15` stay literal instead of leaving a broken
  * fragment behind.
+ *
+ * A month-day phrase may carry an explicit year (`dec 1, 2026`, `dec 1 2026`).
+ * That form is matched as one phrase; the bare month-day source refuses to
+ * match a fragment of it, so an unsupported year never mangles the line.
  */
 const DATE_PHRASE_SOURCES: readonly string[] = [
   `(?<!${TOKEN_CHARACTER})\\d{4}-\\d{2}-\\d{2}(?!${TOKEN_CHARACTER})`,
-  `(?<!${TOKEN_CHARACTER})(?:${MONTH_WORDS})\\.?[ \\t]+\\d{1,2}(?:st|nd|rd|th)?(?!${TOKEN_CHARACTER})`,
+  `(?<!${TOKEN_CHARACTER})(?:${MONTH_WORDS})\\.?[ \\t]+\\d{1,2}(?:st|nd|rd|th)?(?:[ \\t]*,[ \\t]*|[ \\t]+)\\d{4}(?!${TOKEN_CHARACTER})`,
+  `(?<!${TOKEN_CHARACTER})(?:${MONTH_WORDS})\\.?[ \\t]+\\d{1,2}(?:st|nd|rd|th)?(?!${TOKEN_CHARACTER})(?![ \\t]*,[ \\t]*\\d)(?![ \\t]+\\d{4})`,
   `(?<!${TOKEN_CHARACTER})tomorrow(?!${TOKEN_CHARACTER})`,
   `(?<!${TOKEN_CHARACTER})next[ \\t]+(?:${WEEKDAY_WORDS})(?!${TOKEN_CHARACTER})`
 ]
@@ -178,6 +184,7 @@ export function parseDeadlineDate(value: string): string | null {
  *
  * - `2026-12-01` — that calendar day
  * - `dec 1` — the next December 1 on or after today, in local time
+ * - `dec 1, 2026` / `dec 1 2026` — December 1 of that explicit year
  * - `tomorrow` — the next local calendar day
  * - `next friday` — next Friday strictly after today, in local time
  */
@@ -197,6 +204,13 @@ export function parseDeadlineInput(input: string, now: Date = new Date()): strin
     const month = monthIndex(monthDay[1]!)
     const day = Number(monthDay[2])
     if (month === -1) return null
+
+    // An explicit year is authoritative: never roll it to a later occurrence.
+    const yearText = monthDay[3] ?? monthDay[4]
+    if (yearText !== undefined) {
+      const candidate = { year: Number(yearText), month: month + 1, day }
+      return isCalendarDate(candidate) ? isoOf(candidate) : null
+    }
 
     // Search forward so an impossible day this year (Feb 29 in a common year)
     // resolves to its next real occurrence instead of failing outright.
