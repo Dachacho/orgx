@@ -25,9 +25,14 @@ export function createUndoPersistence(
   snapshot: () => UndoSnapshot,
   delay = UNDO_SAVE_DELAY
 ): UndoPersistence {
-  let latest: UndoSnapshot | null = null
   let pending = false
   let timer: ReturnType<typeof setTimeout> | null = null
+
+  function stopTimer(): void {
+    if (timer === null) return
+    clearTimeout(timer)
+    timer = null
+  }
 
   return {
     touch() {
@@ -37,30 +42,25 @@ export function createUndoPersistence(
       timer = setTimeout(() => {
         timer = null
         if (!pending) return
-        latest = snapshot()
         pending = false
-        api.saveUndo(documentPath, latest)
+        api.saveUndo(documentPath, snapshot())
       }, delay)
     },
 
     flush() {
-      if (timer !== null) {
-        clearTimeout(timer)
-        timer = null
-      }
-      if (pending) {
-        latest = snapshot()
-        pending = false
-      }
-      // Even if the timer's send already left, write the last snapshot
-      // synchronously so a close cannot drop the newest undo step.
-      if (latest === null) return
-      api.flushUndo(documentPath, latest)
+      stopTimer()
+      // Nothing changed since the last save or flush, so the file on disk is
+      // already current: a synchronous send here would only block the close.
+      if (!pending) return
+      pending = false
+      api.flushUndo(documentPath, snapshot())
     },
 
     cancel() {
-      // TEMPORARY CONTRACT (issue #19 Worker 3): clear the pending timer and
-      // flag without writing.
+      stopTimer()
+      // The caller is replacing this instance; a write from the old schedule
+      // would land on a Document this instance no longer speaks for.
+      pending = false
     }
   }
 }
