@@ -81,7 +81,10 @@ export interface Agenda {
   sections: AgendaSection[]
   /** Every active row in render order, for keyboard movement. */
   rows: AgendaRow[]
-  /** Every unclosed `DONE` Task, waiting for an explicit close. */
+  /**
+   * Every `DONE` Task not settled by a valid `closed::` day, waiting for an
+   * explicit close.
+   */
   done: AgendaRow[]
   /**
    * Every Node carrying a State, including explicitly closed Tasks that are
@@ -196,7 +199,9 @@ function sourceRow(
 ): AgendaRow {
   const id = rowId(node.documentPath, node.offset)
 
-  if (node.deadline === null) {
+  if (node.deadline === null || node.deadline.trim() === '') {
+    // A blank `deadline::` stub is undated, not broken: it reads exactly like
+    // a Node with no deadline at all.
     return {
       id,
       documentPath: node.documentPath,
@@ -278,8 +283,8 @@ function sortRows(key: AgendaSectionKey, rows: AgendaRow[]): AgendaRow[] {
 }
 
 /**
- * Unclosed `DONE` rows order dated Tasks by latest deadline first (before a
- * Task is closed, it has no `closed::` date yet); undated and unreadable-
+ * Done rows order dated Tasks by latest deadline first (before a Task is
+ * closed, it has no valid `closed::` date yet); undated and unreadable-
  * deadline Tasks follow by Document and line.
  */
 function sortDoneRows(rows: AgendaRow[]): AgendaRow[] {
@@ -297,9 +302,9 @@ function sortDoneRows(rows: AgendaRow[]): AgendaRow[] {
 /**
  * Build the Agenda from Workspace Nodes. Active sections exclude `DONE` Tasks;
  * a dated Node without a State still appears under its date section, while an
- * undated Node appears only when it carries `TODO`. Unclosed `DONE` Tasks land
- * in `done`, while explicitly closed `DONE` Tasks (carrying `closed::`) are
- * settled and hidden from both views.
+ * undated Node appears only when it carries `TODO`. `DONE` Tasks land in
+ * `done` unless `closed::` parses as a real calendar day, when they are settled
+ * and hidden from both views.
  */
 export function buildAgenda(
   nodes: readonly AgendaSourceNode[],
@@ -323,13 +328,14 @@ export function buildAgenda(
     const row = sourceRow(node, today)
 
     if (node.state === 'DONE') {
-      // An explicitly closed DONE Task is settled and leaves the Agenda whole.
-      // A blank `closed::` stub without a value stays in Done instead of vanishing.
-      if (node.closed === null || node.closed.trim() === '') done.push(row)
+      // A DONE Task is settled only when `closed::` carries a real calendar
+      // day. A blank stub or a typo is data to fix, so the Task stays in Done
+      // rather than vanishing from both views.
+      if (node.closed === null || parseAgendaDay(node.closed) === null) done.push(row)
       continue
     }
 
-    if (node.deadline === null) {
+    if (node.deadline === null || node.deadline.trim() === '') {
       if (node.state === 'TODO') buckets.undated.push(row)
       continue
     }
