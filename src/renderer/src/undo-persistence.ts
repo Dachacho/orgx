@@ -9,6 +9,8 @@ export interface UndoPersistence {
   touch(): void
   /** Take and write the newest snapshot now, before the window closes. */
   flush(): void
+  /** Drop any pending debounced write without writing. */
+  cancel(): void
 }
 
 /**
@@ -54,6 +56,11 @@ export function createUndoPersistence(
       // synchronously so a close cannot drop the newest undo step.
       if (latest === null) return
       api.flushUndo(documentPath, latest)
+    },
+
+    cancel() {
+      // TEMPORARY CONTRACT (issue #19 Worker 3): clear the pending timer and
+      // flag without writing.
     }
   }
 }

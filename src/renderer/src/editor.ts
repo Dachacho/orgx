@@ -79,6 +79,12 @@ export interface OutlineEditor {
    */
   replaceDoc: (text: string) => void
   /**
+   * Reset the buffer to freshly loaded bytes with empty undo history. External
+   * reloads use this so stale pre-reload edits cannot undo into the new file.
+   * Keeps the caret clamped into the new text and scroll sensible.
+   */
+  resetDoc: (text: string) => void
+  /**
    * Append bytes at the end of the buffer without moving the selection,
    * touching existing text or folds, or entering undo history. Capture uses
    * this so a live Daily Document keeps its place and its folds.
@@ -336,6 +342,16 @@ export function createOutlineEditor(options: OutlineEditorOptions): OutlineEdito
 
       view.dispatch({
         changes: { from: start, to: oldEnd, insert: text.slice(start, newEnd) },
+        scrollIntoView: true,
+        annotations: Transaction.addToHistory.of(false)
+      })
+    },
+    resetDoc: (text: string) => {
+      // TEMPORARY CONTRACT (issue #19 Worker 2): replace with a fresh EditorState
+      // whose history is empty. This stub keeps the current behavior so
+      // navigation compiles while Worker 2 builds the real reset.
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: text },
         scrollIntoView: true,
         annotations: Transaction.addToHistory.of(false)
       })
