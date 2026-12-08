@@ -95,14 +95,34 @@ function clampActive(active: number, length: number): number {
   return Math.min(Math.max(0, active), length - 1)
 }
 
+/**
+ * The text autocomplete inserts between `[[` and `]]`, or null when no text
+ * can name this target. `parseLinkText` rejects `Doc#` with an empty heading,
+ * so an untitled Node is only offerable through its stable `id::` value: a
+ * completion must never insert a Link the parser calls dead.
+ */
+function insertionText(item: LinkTargetRecord): string | null {
+  if (item.kind === 'document') {
+    return item.title.trim() === '' ? null : item.title
+  }
+
+  if (item.title.trim() !== '' && item.documentTitle.trim() !== '') {
+    return `${item.documentTitle}#${item.title}`
+  }
+
+  const id = (item.id ?? '').trim()
+  return id === '' ? null : `id:${id}`
+}
+
 function filterTargets(
   all: readonly LinkTargetRecord[],
   query: string
 ): LinkTargetRecord[] {
+  const offerable = all.filter((item) => insertionText(item) !== null)
   const needle = query.trim()
-  if (needle === '') return all.slice(0, 50)
+  if (needle === '') return offerable.slice(0, 50)
 
-  return rankFuzzy(needle, all, (item) =>
+  return rankFuzzy(needle, offerable, (item) =>
     item.kind === 'node' ? `${item.documentTitle} ${item.title}` : item.title
   )
     .slice(0, 50)
@@ -251,10 +271,6 @@ const linkHighlighter = ViewPlugin.fromClass(LinkHighlighter, {
   decorations: (plugin) => plugin.decorations
 })
 
-function acceptedText(item: LinkTargetRecord): string {
-  return item.kind === 'node' ? `${item.documentTitle}#${item.title}` : item.title
-}
-
 function acceptCompletion(view: EditorView, index?: number): boolean {
   const completion = view.state.field(completionField)
   if (completion === null) return false
@@ -262,7 +278,10 @@ function acceptCompletion(view: EditorView, index?: number): boolean {
   const item = completion.items[index ?? completion.active]
   if (item === undefined) return false
 
-  const insert = `[[${acceptedText(item)}]]`
+  const text = insertionText(item)
+  if (text === null) return false
+
+  const insert = `[[${text}]]`
   const head = view.state.selection.main.head
   view.dispatch({
     changes: { from: completion.from, to: head, insert },
