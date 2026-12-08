@@ -136,56 +136,62 @@ test('Esc closes [[ autocomplete without popping the back stack, and heading ⌘
   await app.close()
 })
 
-test('chaos: deleted back-stack target, deleted index cache, rapid switching, and flush-on-close', async ({ box }) => {
-  const ghostPath = join(box.workspace, 'Ghost.md')
-  const alphaPath = join(box.workspace, 'Alpha.md')
-  const betaPath = join(box.workspace, 'Beta.md')
-  writeFileSync(ghostPath, '# Ghost\nsoon gone\n', 'utf8')
-  writeFileSync(alphaPath, '# Alpha\nalpha start\n', 'utf8')
-  writeFileSync(betaPath, '# Beta\nbeta start\n', 'utf8')
-  writeFileSync(todayFile(box.workspace), '# Today\n', 'utf8')
+test.describe('rapid switch and flush-on-close timing', () => {
+  // Keep the production 500 ms debounce so rapid switching and close genuinely
+  // hit the flush paths instead of racing a 20 ms timer.
+  test.use({ timings: { saveDebounceMs: 500, undoSaveDelayMs: 300 } })
 
-  const first = await open(box)
+  test('chaos: deleted back-stack target, deleted index cache, rapid switching, and flush-on-close', async ({ box }) => {
+    const ghostPath = join(box.workspace, 'Ghost.md')
+    const alphaPath = join(box.workspace, 'Alpha.md')
+    const betaPath = join(box.workspace, 'Beta.md')
+    writeFileSync(ghostPath, '# Ghost\nsoon gone\n', 'utf8')
+    writeFileSync(alphaPath, '# Alpha\nalpha start\n', 'utf8')
+    writeFileSync(betaPath, '# Beta\nbeta start\n', 'utf8')
+    writeFileSync(todayFile(box.workspace), '# Today\n', 'utf8')
 
-  // 1. Rapid switch without pausing for debounced save: nothing is lost.
-  await openBySwitcher(first.window, 'Alpha')
-  await first.window.locator('#editor .cm-content').click()
-  await first.window.keyboard.press(`${mod}+ArrowDown`)
-  await first.window.keyboard.type('\nrapid alpha')
-  await openBySwitcher(first.window, 'Beta')
-  await first.window.locator('#editor .cm-content').click()
-  await first.window.keyboard.press(`${mod}+ArrowDown`)
-  await first.window.keyboard.type('\nrapid beta')
-  await openBySwitcher(first.window, 'Ghost')
+    const first = await open(box)
 
-  expect(readFileSync(alphaPath, 'utf8')).toContain('rapid alpha')
-  expect(readFileSync(betaPath, 'utf8')).toContain('rapid beta')
+    // 1. Rapid switch without pausing for debounced save: nothing is lost.
+    await openBySwitcher(first.window, 'Alpha')
+    await first.window.locator('#editor .cm-content').click()
+    await first.window.keyboard.press(`${mod}+ArrowDown`)
+    await first.window.keyboard.type('\nrapid alpha')
+    await openBySwitcher(first.window, 'Beta')
+    await first.window.locator('#editor .cm-content').click()
+    await first.window.keyboard.press(`${mod}+ArrowDown`)
+    await first.window.keyboard.type('\nrapid beta')
+    await openBySwitcher(first.window, 'Ghost')
 
-  // 2. Delete Ghost.md while it's on the back stack (navigate Ghost -> Alpha, delete Ghost, press Esc).
-  await openBySwitcher(first.window, 'Alpha')
-  unlinkSync(ghostPath)
-  await first.window.keyboard.press('Escape')
-  await expect(first.window.locator('#reveal')).toContainText(/no longer on disk/i)
-  await expect(first.window.locator('#doc-title')).toHaveText('Alpha')
+    expect(readFileSync(alphaPath, 'utf8')).toContain('rapid alpha')
+    expect(readFileSync(betaPath, 'utf8')).toContain('rapid beta')
 
-  // 3. Type right before closing the window (sync flush path).
-  await first.window.locator('#editor .cm-content').click()
-  await first.window.keyboard.press(`${mod}+ArrowDown`)
-  await first.window.keyboard.type('\nflushed on close')
-  await first.app.close()
-  expect(readFileSync(alphaPath, 'utf8')).toContain('flushed on close')
+    // 2. Delete Ghost.md while it's on the back stack (navigate Ghost -> Alpha, delete Ghost, press Esc).
+    await openBySwitcher(first.window, 'Alpha')
+    unlinkSync(ghostPath)
+    await first.window.keyboard.press('Escape')
+    await expect(first.window.locator('#reveal')).toContainText(/no longer on disk/i)
+    await expect(first.window.locator('#doc-title')).toHaveText('Alpha')
 
-  // 4. Delete the disposable index cache in userData and relaunch: search & switcher rebuild cleanly.
-  const indexCache = join(box.userData, 'index.json')
-  if (existsSync(indexCache)) unlinkSync(indexCache)
+    // 3. Type right before closing the window (sync flush path).
+    await first.window.locator('#editor .cm-content').click()
+    await first.window.keyboard.press(`${mod}+ArrowDown`)
+    await first.window.keyboard.type('\nflushed on close')
+    await first.app.close()
+    expect(readFileSync(alphaPath, 'utf8')).toContain('flushed on close')
 
-  const second = await open(box)
-  await second.window.keyboard.press(`${mod}+f`)
-  await second.window.locator('.overlay-input').fill('flushed on close')
-  await expect(second.window.locator('.overlay-row').filter({ hasText: 'Alpha' })).toBeVisible()
-  await second.window.keyboard.press('Escape')
+    // 4. Delete the disposable index cache in userData and relaunch: search & switcher rebuild cleanly.
+    const indexCache = join(box.userData, 'index.json')
+    if (existsSync(indexCache)) unlinkSync(indexCache)
 
-  await second.app.close()
+    const second = await open(box)
+    await second.window.keyboard.press(`${mod}+f`)
+    await second.window.locator('.overlay-input').fill('flushed on close')
+    await expect(second.window.locator('.overlay-row').filter({ hasText: 'Alpha' })).toBeVisible()
+    await second.window.keyboard.press('Escape')
+
+    await second.app.close()
+  })
 })
 
 test('layout invariants: narrow viewport keeps Reveal single-line, sidebar toggle stays pinned, editor has no focus box', async ({ box }) => {
