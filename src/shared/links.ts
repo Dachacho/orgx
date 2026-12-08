@@ -108,7 +108,10 @@ export interface LinkWorkspace extends LinkResolver {
 const LINK_PATTERN = /\[\[([^\]\r\n]*?)\]\]/g
 
 function normalized(value: string): string {
-  return value.trim().toLowerCase()
+  // Titles on disk are normalized to NFC when created or renamed, so a
+  // decomposed `e` + combining accent must land on the same key as its
+  // composed `é`. Lowercase first: some letters decompose when lowercased.
+  return value.trim().toLowerCase().normalize('NFC')
 }
 
 /** Parse the text between `[[` and `]]`, or null when it names nothing. */
@@ -136,12 +139,22 @@ const FENCE_OPEN_ANY = /^[ \t]*(`{3,}|~{3,})(.*)$/
 const FENCE_CLOSE_ANY = /^[ \t]*(`{3,}|~{3,})[ \t]*$/
 
 /**
+ * One stretch of code. An inline span's `to` is the offset just past its
+ * closing backticks; a fenced block's `to` is the terminator that ends its
+ * closing fence line, so a caret sitting at the end of that line still
+ * counts as inside. `inclusiveEnd` makes that difference explicit.
+ */
+interface CodeRange extends SourceRange {
+  inclusiveEnd: boolean
+}
+
+/**
  * Every fenced code block (including indented fences) plus every inline
  * backtick code span (`...`, ``...``, ```...``` on one line). Nothing inside
  * any of these ranges is parsed as a `[[...]]` Link.
  */
-function codeRanges(source: string): SourceRange[] {
-  const ranges: SourceRange[] = []
+function codeRanges(source: string): CodeRange[] {
+  const ranges: CodeRange[] = []
   let open: { character: string; length: number; from: number } | null = null
 
   let cursor = 0
@@ -159,7 +172,7 @@ function codeRanges(source: string): SourceRange[] {
     if (open !== null) {
       const close = FENCE_CLOSE_ANY.exec(lineText)
       if (close && close[1]![0] === open.character && close[1]!.length >= open.length) {
-        ranges.push({ from: open.from, to: end })
+        ranges.push({ from: open.from, to: end, inclusiveEnd: true })
         open = null
       }
       cursor = nextCursor
@@ -207,7 +220,7 @@ function codeRanges(source: string): SourceRange[] {
       }
 
       if (closedAt !== -1) {
-        ranges.push({ from: cursor + runStart, to: cursor + closedAt })
+        ranges.push({ from: cursor + runStart, to: cursor + closedAt, inclusiveEnd: false })
         index = closedAt
       }
     }
@@ -215,7 +228,7 @@ function codeRanges(source: string): SourceRange[] {
     cursor = nextCursor
   }
 
-  if (open !== null) ranges.push({ from: open.from, to: source.length })
+  if (open !== null) ranges.push({ from: open.from, to: source.length, inclusiveEnd: true })
 
   return ranges
 }
@@ -253,7 +266,12 @@ export function extractLinks(source: string): LinkToken[] {
  * span, or an unclosed inline backtick run on the current line.
  */
 export function isInsideFencedCode(source: string, offset: number): boolean {
-  if (codeRanges(source).some((range) => offset >= range.from && offset <= range.to)) {
+  const insideCode = codeRanges(source).some((range) =>
+    range.inclusiveEnd
+      ? offset >= range.from && offset <= range.to
+      : offset >= range.from && offset < range.to
+  )
+  if (insideCode) {
     return true
   }
 

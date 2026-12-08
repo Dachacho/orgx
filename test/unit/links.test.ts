@@ -98,6 +98,30 @@ describe('extractLinks', () => {
     expect(extractLinks('[[Alpha\nBeta]]')).toEqual([])
   })
 
+  it('recognises a Link immediately after an inline code span', () => {
+    expect(extractLinks('`x`[[Alpha]]').map((link) => link.text)).toEqual(['Alpha'])
+  })
+
+  it('lets autocomplete start just after an inline code span', () => {
+    expect(isInsideFencedCode('`x`[[', 1)).toBe(true)
+    expect(isInsideFencedCode('`x`[[', 2)).toBe(true)
+    expect(isInsideFencedCode('`x`[[', 3)).toBe(false)
+  })
+
+  it('keeps fenced-block boundaries as they were', () => {
+    const source = ['```', '[[Inside]]', '```', 'after'].join('\n')
+
+    // Start of the opening fence and a Link inside it are code.
+    expect(isInsideFencedCode(source, source.indexOf('```'))).toBe(true)
+    expect(isInsideFencedCode(source, source.indexOf('[[Inside]]'))).toBe(true)
+    // The end of the closing fence line is still code; the next line is not.
+    expect(isInsideFencedCode(source, source.lastIndexOf('```') + 3)).toBe(true)
+    expect(isInsideFencedCode(source, source.lastIndexOf('```') + 4)).toBe(false)
+    // An unclosed fence keeps the caret at the end of the file in code.
+    const unclosed = '```\n[[Inside]]'
+    expect(isInsideFencedCode(unclosed, unclosed.length)).toBe(true)
+  })
+
   it('keeps an empty pair as a token with no target', () => {
     expect(extractLinks('a [[]] b')).toEqual([
       { from: 2, to: 6, text: '', target: null }
@@ -296,6 +320,62 @@ describe('Backlinks', () => {
 
     expect(backlinks).toHaveLength(1)
     expect(backlinks[0]).toMatchObject({ documentTitle: 'Self', target: 'Self', line: 1 })
+  })
+})
+
+describe('Unicode normalization', () => {
+  // NFD `Café`: the `e` plus a combining acute accent, as some filesystems
+  // and tools write it. NFC is the composed `é`.
+  const nfdCafe = 'Cafe\u0301'
+  const nfcCafe = nfdCafe.normalize('NFC')
+
+  it('uses distinct fixtures', () => {
+    expect(nfdCafe).not.toBe(nfcCafe)
+  })
+
+  it('resolves an NFC Link to an NFD Title, and lists its Backlinks', () => {
+    const target = document(nfdCafe, `# ${nfdCafe}\n`)
+    const source = document('Source', `# Source\nSee [[${nfcCafe}]].\n`)
+    const workspace = createLinkWorkspace([target, source])
+
+    expect(workspace.resolve({ kind: 'document', title: nfcCafe })).toMatchObject({
+      kind: 'resolved',
+      target: { documentPath: `/workspace/${nfdCafe}.md`, documentTitle: nfdCafe }
+    })
+    expect(workspace.backlinks(`/workspace/${nfdCafe}.md`)).toMatchObject([
+      { documentTitle: 'Source', target: nfcCafe, line: 1 }
+    ])
+  })
+
+  it('resolves an NFD Link to an NFC Title, and lists its Backlinks', () => {
+    const target = document(nfcCafe, `# ${nfcCafe}\n`)
+    const source = document('Source', `# Source\nSee [[${nfdCafe}]].\n`)
+    const workspace = createLinkWorkspace([target, source])
+
+    expect(workspace.resolve({ kind: 'document', title: nfdCafe })).toMatchObject({
+      kind: 'resolved',
+      target: { documentPath: `/workspace/${nfcCafe}.md`, documentTitle: nfcCafe }
+    })
+    expect(workspace.backlinks(`/workspace/${nfcCafe}.md`)).toMatchObject([
+      { documentTitle: 'Source', target: nfdCafe, line: 1 }
+    ])
+  })
+
+  it('matches Node headings across Unicode forms in both directions', () => {
+    const nfdHeading = `Re\u0301sume\u0301`
+    const nfcHeading = nfdHeading.normalize('NFC')
+    const target = document(nfdCafe, `# ${nfdCafe}\n## ${nfdHeading}\n`, [
+      { title: nfdCafe, headingPath: '', level: 1, id: null, offset: 0, line: 0 },
+      { title: nfdHeading, headingPath: nfdCafe, level: 2, id: null, offset: 0, line: 1 }
+    ])
+    const workspace = createLinkWorkspace([target])
+
+    expect(
+      workspace.resolve({ kind: 'node', documentTitle: nfcCafe, heading: nfcHeading })
+    ).toMatchObject({ kind: 'resolved', target: { title: nfdHeading } })
+    expect(
+      workspace.resolve({ kind: 'node', documentTitle: nfdCafe, heading: nfdHeading })
+    ).toMatchObject({ kind: 'resolved', target: { title: nfdHeading } })
   })
 })
 
