@@ -129,8 +129,38 @@ interface CachePayload {
 
 const natural = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
+/** Node states a cache Node may carry. Keyed by `NodeState` so a new state breaks here. */
+const NODE_STATES: Record<NodeState, true> = { TODO: true, DONE: true }
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isNodeStateValue(value: unknown): value is NodeState {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(NODE_STATES, value)
+}
+
+/**
+ * A cached Node must carry every field `IndexedNode` promises. One damaged
+ * entry would break the switcher and Agenda for as long as its file's
+ * (mtimeMs, size) stayed put, so a single bad Node invalidates the payload.
+ */
+function isIndexedNode(value: unknown): value is IndexedNode {
+  return (
+    isRecord(value) &&
+    typeof value.title === 'string' &&
+    typeof value.headingPath === 'string' &&
+    typeof value.level === 'number' &&
+    (value.state === null || isNodeStateValue(value.state)) &&
+    (value.deadline === null || typeof value.deadline === 'string') &&
+    (value.closed === null || typeof value.closed === 'string') &&
+    (value.id === null || typeof value.id === 'string') &&
+    isRecord(value.properties) &&
+    Object.values(value.properties).every((property) => typeof property === 'string') &&
+    typeof value.line === 'number' &&
+    typeof value.offset === 'number' &&
+    typeof value.body === 'string'
+  )
 }
 
 function isCachePayload(value: unknown): value is CachePayload {
@@ -149,7 +179,8 @@ function isCachePayload(value: unknown): value is CachePayload {
       typeof document.size === 'number' &&
       typeof document.text === 'string' &&
       typeof document.unreadable === 'boolean' &&
-      Array.isArray(document.nodes)
+      Array.isArray(document.nodes) &&
+      document.nodes.every(isIndexedNode)
   )
 }
 
@@ -319,6 +350,11 @@ function snippetFor(
   }
 }
 
+/** Escape a literal for `new RegExp`, so a query is never read as a pattern. */
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
 export function createWorkspaceIndex(options: WorkspaceIndexOptions): WorkspaceIndex {
   const readText = options.readText ?? ((filePath: string) => readFileSync(filePath, 'utf8'))
 
@@ -479,24 +515,31 @@ export function createWorkspaceIndex(options: WorkspaceIndexOptions): WorkspaceI
   }
 
   function search(query: string): SearchHit[] {
-    const needle = query.trim().toLowerCase()
+    const needle = query.trim().normalize('NFC')
     if (needle === '') return []
+
+    // Compare composed text so a decomposed (NFD) filename or line meets an
+    // NFC query. The match's offsets and length then land in that same
+    // composed text the snippet is built from; lowercasing first could change
+    // its length and misplace the highlight.
+    const pattern = new RegExp(escapeRegExp(needle), 'iu')
 
     const titleHits: SearchHit[] = []
     const lineHits: SearchHit[] = []
 
     for (const document of sortedDocuments(scan())) {
-      const titleAt = document.title.toLowerCase().indexOf(needle)
-      if (titleAt >= 0) {
+      const title = document.title.normalize('NFC')
+      const titleMatch = pattern.exec(title)
+      if (titleMatch !== null) {
         titleHits.push({
           documentPath: document.documentPath,
           title: document.title,
           headingPath: '',
           line: 0,
           offset: 0,
-          snippet: document.title,
-          matchStart: titleAt,
-          matchLength: needle.length
+          snippet: title,
+          matchStart: titleMatch.index,
+          matchLength: titleMatch[0].length
         })
       }
 
@@ -505,8 +548,9 @@ export function createWorkspaceIndex(options: WorkspaceIndexOptions): WorkspaceI
       const lines = sourceLines(document.text)
       for (let index = 0; index < lines.length; index += 1) {
         const line = lines[index]!
-        const at = line.text.toLowerCase().indexOf(needle)
-        if (at < 0) continue
+        const text = line.text.normalize('NFC')
+        const match = pattern.exec(text)
+        if (match === null) continue
 
         // The Node whose heading is the nearest one at or above this line.
         let owningNode: IndexedNode | null = null
@@ -520,7 +564,7 @@ export function createWorkspaceIndex(options: WorkspaceIndexOptions): WorkspaceI
             ? ''
             : headingPathOf(owningNode.headingPath, owningNode.title)
 
-        const snippet = snippetFor(line.text, at, needle.length)
+        const snippet = snippetFor(text, match.index, match[0].length)
         lineHits.push({
           documentPath: document.documentPath,
           title: document.title,

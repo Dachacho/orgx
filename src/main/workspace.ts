@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
 /** The local calendar day, as the writer experiences it. */
@@ -54,6 +54,8 @@ function readRaw(configFile: string): RawConfig {
   return { workspacePath, welcomedWorkspaces }
 }
 
+let tmpCounter = 0
+
 function writeRaw(configFile: string, raw: RawConfig): void {
   mkdirSync(dirname(configFile), { recursive: true })
 
@@ -63,7 +65,21 @@ function writeRaw(configFile: string, raw: RawConfig): void {
     payload.welcomedWorkspaces = [...new Set(raw.welcomedWorkspaces)]
   }
 
-  writeFileSync(configFile, `${JSON.stringify(payload, null, 2)}\n`, 'utf8')
+  // Write beside the config and rename over it, so a crash mid-write cannot
+  // leave a half-written file where the remembered Workspace used to be. A
+  // unique temp name keeps two writers from racing on the same temp file.
+  const temporary = `${configFile}.${process.pid}.${tmpCounter++}.tmp`
+  try {
+    writeFileSync(temporary, `${JSON.stringify(payload, null, 2)}\n`, 'utf8')
+    renameSync(temporary, configFile)
+  } catch (error) {
+    try {
+      rmSync(temporary, { force: true })
+    } catch {
+      // Cleanup is best effort; the original write error is what matters.
+    }
+    throw error
+  }
 }
 
 /**

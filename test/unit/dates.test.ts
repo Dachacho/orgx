@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  findDatePhrases,
   formatDeadline,
   parseDeadlineDate,
   parseDeadlineInput
@@ -34,6 +35,20 @@ describe('parseDeadlineInput', () => {
     expect(parseDeadlineInput('feb 30', monday)).toBeNull()
   })
 
+  it('honours an explicit year on a month and day', () => {
+    expect(parseDeadlineInput('dec 1, 2026', monday)).toBe('2026-12-01')
+    expect(parseDeadlineInput('dec 1 2026', monday)).toBe('2026-12-01')
+    expect(parseDeadlineInput('dec. 11, 2026', monday)).toBe('2026-12-11')
+    expect(parseDeadlineInput('December 1st, 2027', monday)).toBe('2027-12-01')
+    // An explicit year wins even when that day is already past.
+    expect(parseDeadlineInput('dec 1, 2025', monday)).toBe('2025-12-01')
+  })
+
+  it('never rolls an explicit year-qualified day into another year', () => {
+    expect(parseDeadlineInput('feb 29, 2026', monday)).toBeNull()
+    expect(parseDeadlineInput('feb 29, 2028', monday)).toBe('2028-02-29')
+  })
+
   it('resolves tomorrow as the next local calendar day, not the UTC day', () => {
     // At 00:30 on 7 December in UTC+14 the UTC date is still 6 December.
     const justAfterMidnight = new Date('2026-12-07T00:30:00+14:00')
@@ -58,6 +73,28 @@ describe('parseDeadlineInput', () => {
     expect(parseDeadlineInput('next someday', monday)).toBeNull()
     expect(parseDeadlineInput('dec', monday)).toBeNull()
     expect(parseDeadlineInput('32 dec', monday)).toBeNull()
+  })
+})
+
+describe('findDatePhrases', () => {
+  it('matches a whole year-qualified phrase instead of a fragment', () => {
+    expect(findDatePhrases('Tax due dec 1, 2026', monday)).toEqual([
+      { index: 8, text: 'dec 1, 2026', iso: '2026-12-01' }
+    ])
+    expect(findDatePhrases('Tax due dec 1 2026', monday)).toEqual([
+      { index: 8, text: 'dec 1 2026', iso: '2026-12-01' }
+    ])
+  })
+
+  it('leaves an unsupported year form entirely literal', () => {
+    expect(findDatePhrases('Tax due dec 1, 26', monday)).toEqual([])
+    expect(findDatePhrases('Tax due dec 1, 20266', monday)).toEqual([])
+  })
+
+  it('still finds a bare month and day with no year attached', () => {
+    expect(findDatePhrases('Tax due dec 1, thanks', monday)).toEqual([
+      { index: 8, text: 'dec 1', iso: '2027-12-01' }
+    ])
   })
 })
 

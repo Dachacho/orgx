@@ -79,6 +79,12 @@ export interface OutlineEditor {
    */
   replaceDoc: (text: string) => void
   /**
+   * Reset the buffer to freshly loaded bytes with empty undo history. External
+   * reloads use this so stale pre-reload edits cannot undo into the new file.
+   * Keeps the caret clamped into the new text and scroll sensible.
+   */
+  resetDoc: (text: string) => void
+  /**
    * Append bytes at the end of the buffer without moving the selection,
    * touching existing text or folds, or entering undo history. Capture uses
    * this so a live Daily Document keeps its place and its folds.
@@ -226,6 +232,16 @@ function unfoldAround(view: EditorView, target: number): StateEffect<unknown>[] 
 }
 
 /**
+ * `Mod-[` belongs to Back navigation, not to CodeMirror's `indentLess`. Drop
+ * the default binding so it can never edit the buffer; the explicit no-op
+ * binding below handles the chord without stopping it from reaching the
+ * window-level handler that performs Back.
+ */
+const defaultKeymapWithoutIndentLess = defaultKeymap.filter(
+  (binding) => binding.key !== 'Mod-['
+)
+
+/**
  * The editing surface: CodeMirror over the raw Markdown buffer, with the
  * outline extensions layered on. The buffer is the document; nothing here
  * parses, rewrites or reflows it.
@@ -249,7 +265,10 @@ export function createOutlineEditor(options: OutlineEditorOptions): OutlineEdito
       ...taskKeymap(options.onNotice),
       ...historyKeymap,
       ...foldKeymap,
-      ...defaultKeymap
+      // Back is navigation, not an edit. Mark the chord handled so
+      // `indentLess` cannot run, but let it bubble to the window handler.
+      { key: 'Mod-[', run: () => true, preventDefault: true },
+      ...defaultKeymapWithoutIndentLess
     ]),
     history(),
     EditorView.lineWrapping,
@@ -338,6 +357,36 @@ export function createOutlineEditor(options: OutlineEditorOptions): OutlineEdito
         changes: { from: start, to: oldEnd, insert: text.slice(start, newEnd) },
         scrollIntoView: true,
         annotations: Transaction.addToHistory.of(false)
+      })
+    },
+    resetDoc: (text: string) => {
+      // A reload is not an edit: build a new state so CodeMirror cannot map the
+      // pre-reload history onto the new bytes (ADR 0005). A transaction would
+      // keep or remap that history, and stale undo would then corrupt a save.
+      const previous = view.state
+      const scrollTop = view.scrollDOM.scrollTop
+      const length = text.length
+      const anchor = Math.min(Math.max(0, previous.selection.main.anchor), length)
+      const head = Math.min(Math.max(0, previous.selection.main.head), length)
+
+      loading = true
+      try {
+        view.setState(
+          EditorState.create({
+            doc: text,
+            selection: { anchor, head },
+            extensions
+          })
+        )
+      } finally {
+        loading = false
+      }
+
+      view.scrollDOM.scrollTop = scrollTop
+      // CodeMirror measures after a state swap; restore one frame later so its
+      // own scroll adjustment cannot win the race.
+      requestAnimationFrame(() => {
+        if (view.dom.isConnected) view.scrollDOM.scrollTop = scrollTop
       })
     },
     appendDoc: (suffix: string) => {

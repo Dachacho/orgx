@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { applyEdits } from '../../src/renderer/src/structure'
 import {
   backspacePastProperties,
+  deletePastProperties,
   enterPastProperties,
   readNodeDeadline,
   setDeadline,
@@ -343,6 +344,145 @@ describe('backspacePastProperties', () => {
     expect(result).not.toBeNull()
     expect(applyEdits(source, result!.changes)).toBe('## DONE buy milk\nclosed:: 2026-12-08')
     expect(result!.selection).toBe('## DONE buy milk'.length)
+  })
+
+  it('refuses to merge a visible property into the hidden deadline above it', () => {
+    const source = '## TODO buy milk\ndeadline:: 2026-12-08\nid:: abc\nbody\n'
+    const position = source.indexOf('id:: abc')
+
+    const result = backspacePastProperties(source, position)
+    expect(result).toEqual({ changes: [], selection: '## TODO buy milk'.length })
+    expect(applyEdits(source, result!.changes)).toBe(source)
+  })
+
+  it('refuses to merge a visible property into a hidden closed:: line above it', () => {
+    const source = '## DONE buy milk\nclosed:: 2026-12-08\nid:: abc\n'
+    const position = source.indexOf('id:: abc')
+
+    const result = backspacePastProperties(source, position)
+    expect(result).toEqual({ changes: [], selection: '## DONE buy milk'.length })
+    expect(applyEdits(source, result!.changes)).toBe(source)
+  })
+
+  it('still falls through at column 0 of a line below a visible property', () => {
+    const source = '## TODO buy milk\nid:: abc\nbody\n'
+    const position = source.indexOf('body')
+    expect(backspacePastProperties(source, position)).toBeNull()
+  })
+
+  it('steps back to the visible property above a hidden deadline run', () => {
+    const source = '## TODO buy milk\nid:: abc\ndeadline:: 2026-12-08\ntag:: foo\n'
+    const position = source.indexOf('tag:: foo')
+
+    expect(backspacePastProperties(source, position)).toEqual({
+      changes: [],
+      selection: after(source, 'id:: abc')
+    })
+  })
+
+  it('steps back past a run of collapsed lines to the visible property above it', () => {
+    const source =
+      '## DONE buy milk\nid:: abc\ndeadline:: 2026-12-08\nclosed:: 2026-12-09\ntag:: foo\n'
+    const position = source.indexOf('tag:: foo')
+
+    expect(backspacePastProperties(source, position)).toEqual({
+      changes: [],
+      selection: after(source, 'id:: abc')
+    })
+  })
+})
+
+describe('deletePastProperties', () => {
+  it('steps over a collapsed deadline instead of deleting the hidden line', () => {
+    const source = '## TODO buy milk\ndeadline:: 2026-12-08\nbody\n'
+    const position = after(source, '## TODO buy milk')
+
+    expect(deletePastProperties(source, position)).toEqual({
+      changes: [],
+      selection: after(source, 'deadline:: 2026-12-08\n')
+    })
+  })
+
+  it('steps over a collapsed deadline from the end of the visible property above it', () => {
+    const source = '## TODO buy milk\nid:: abc\ndeadline:: 2026-12-08\nbody\n'
+    const position = after(source, 'id:: abc')
+
+    expect(deletePastProperties(source, position)).toEqual({
+      changes: [],
+      selection: after(source, 'deadline:: 2026-12-08\n')
+    })
+  })
+
+  it('steps over a collapsed closed:: line on a DONE task', () => {
+    const source = '## DONE buy milk\nclosed:: 2026-12-08\nbody\n'
+    const position = after(source, '## DONE buy milk')
+
+    expect(deletePastProperties(source, position)).toEqual({
+      changes: [],
+      selection: after(source, 'closed:: 2026-12-08\n')
+    })
+  })
+
+  it('steps over adjacent collapsed deadline and closed lines together', () => {
+    const source = '## DONE buy milk\ndeadline:: 2026-12-08\nclosed:: 2026-12-09\nbody\n'
+    const position = after(source, '## DONE buy milk')
+
+    expect(deletePastProperties(source, position)).toEqual({
+      changes: [],
+      selection: after(source, 'closed:: 2026-12-09\n')
+    })
+  })
+
+  it('falls through when the next line is a visible property', () => {
+    const source = '## TODO buy milk\nid:: abc\ndeadline:: 2026-12-08\nbody\n'
+    const position = after(source, '## TODO buy milk')
+    expect(deletePastProperties(source, position)).toBeNull()
+  })
+
+  it('falls through for an unparseable deadline so raw text stays normally editable', () => {
+    const source = '## TODO buy milk\ndeadline:: someday\nbody\n'
+    const position = after(source, '## TODO buy milk')
+    expect(deletePastProperties(source, position)).toBeNull()
+  })
+
+  it('falls through for closed:: on a task that is not DONE', () => {
+    const source = '## TODO buy milk\nclosed:: 2026-12-08\nbody\n'
+    const position = after(source, '## TODO buy milk')
+    expect(deletePastProperties(source, position)).toBeNull()
+  })
+
+  it('falls through away from the line above a collapsed property', () => {
+    const source = '## TODO buy milk\ndeadline:: 2026-12-08\nbody\n'
+    expect(deletePastProperties(source, after(source, '## TODO bu'))).toBeNull()
+    expect(deletePastProperties(source, after(source, 'body'))).toBeNull()
+  })
+
+  it('keeps the caret at the heading end for a collapsed deadline at EOF without a newline', () => {
+    const source = '## TODO Renew\ndeadline:: 2026-12-08'
+    const position = after(source, '## TODO Renew')
+
+    expect(deletePastProperties(source, position)).toEqual({ changes: [], selection: position })
+  })
+
+  it('keeps the caret at the heading end for a collapsed closed:: at EOF without a newline', () => {
+    const source = '## DONE Renew\nclosed:: 2026-12-08'
+    const position = after(source, '## DONE Renew')
+
+    expect(deletePastProperties(source, position)).toEqual({ changes: [], selection: position })
+  })
+
+  it('keeps the caret at the heading end for adjacent collapsed lines at EOF without a newline', () => {
+    const source = '## DONE Renew\ndeadline:: 2026-12-08\nclosed:: 2026-12-09'
+    const position = after(source, '## DONE Renew')
+
+    expect(deletePastProperties(source, position)).toEqual({ changes: [], selection: position })
+  })
+
+  it('keeps the caret on the visible property above a collapsed deadline at EOF', () => {
+    const source = '## TODO Renew\nid:: abc\ndeadline:: 2026-12-08'
+    const position = after(source, 'id:: abc')
+
+    expect(deletePastProperties(source, position)).toEqual({ changes: [], selection: position })
   })
 })
 

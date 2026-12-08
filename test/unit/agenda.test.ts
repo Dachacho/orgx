@@ -284,6 +284,58 @@ describe('buildAgenda', () => {
     )
     expect(agenda.done.map((row) => row.title)).toEqual(['Blank closed', 'Whitespace closed'])
   })
+
+  it('keeps a DONE Task with a malformed closed:: value visible in done', () => {
+    const agenda = buildAgenda(
+      [
+        node({ title: 'Typo', state: 'DONE', closed: 'someday', line: 0, offset: 0 }),
+        node({
+          title: 'Impossible day',
+          state: 'DONE',
+          closed: '2026-02-30',
+          line: 10,
+          offset: 100
+        }),
+        node({
+          title: 'Settled',
+          state: 'DONE',
+          closed: '2026-02-28',
+          line: 20,
+          offset: 200
+        })
+      ],
+      monday
+    )
+    expect(agenda.done.map((row) => row.title)).toEqual(['Typo', 'Impossible day'])
+    expect(agenda.rows).toEqual([])
+  })
+
+  it('treats a blank deadline:: as undated instead of Needs fix', () => {
+    const agenda = buildAgenda(
+      [
+        node({ title: 'Blank deadline', deadline: '', offset: 0 }),
+        node({ title: 'Whitespace deadline', deadline: '   ', offset: 10 })
+      ],
+      monday
+    )
+    expect(agenda.sections.map((section) => section.label)).toEqual(['UNDATED'])
+    expect(agenda.rows.map((row) => row.title)).toEqual([
+      'Blank deadline',
+      'Whitespace deadline'
+    ])
+    expect(agenda.rows.every((row) => row.deadline === null && row.dateLabel === '')).toBe(true)
+  })
+
+  it('leaves a real deadline on a TODO Task unchanged', () => {
+    const agenda = buildAgenda([node({ title: 'Real', deadline: '2026-12-07' })], monday)
+    expect(agenda.sections.map((section) => section.label)).toEqual(['TODAY'])
+    expect(agenda.rows[0]).toMatchObject({
+      deadline: '2026-12-07',
+      iso: '2026-12-07',
+      dateLabel: 'Dec 7',
+      daysFromToday: 0
+    })
+  })
 })
 
 describe('parseAgendaDay', () => {

@@ -125,44 +125,128 @@ export function enterPastProperties(source: string, position: number): BodyEntry
   }
 }
 
+/** True when the editor hides this property line while the caret is elsewhere. */
+function collapsedProperty(
+  source: string,
+  heading: OutlineHeading,
+  line: PropertyLine
+): boolean {
+  const collapsedClosed = line.key === 'closed' && heading.state === 'DONE'
+  if (line.key !== 'deadline' && !collapsedClosed) return false
+  return parseDeadlineDate(source.slice(line.valueFrom, line.textEnd).trim()) !== null
+}
+
+/** The property line whose terminator ends exactly at `position`, if any. */
+function propertyEndingAt(
+  block: ReturnType<typeof readPropertyBlock>,
+  position: number
+): PropertyLine | null {
+  return block.properties.find((line) => line.lineEnd === position && line.ending !== '') ?? null
+}
+
+/** The property line that starts on the line directly below `position`, if any. */
+function propertyBelow(
+  source: string,
+  block: ReturnType<typeof readPropertyBlock>,
+  position: number
+): PropertyLine | null {
+  const ending = endingAt(source, position)
+  if (ending === '') return null
+  const lineStart = position + ending.length
+  return block.properties.find((line) => line.from === lineStart) ?? null
+}
+
 /**
- * Backspace at column 0 of the line directly after a hidden parseable
- * `deadline::` or `closed::` line: remove an empty body line (or stop before
- * merging text into the property) and place the caret cleanly at the end of
- * the heading.
+ * Delete at the end of the line directly above a hidden parseable `deadline::`
+ * or `closed::` line: step over the collapsed block instead of letting the
+ * atomic range expand the deletion across it. Returns null everywhere else so
+ * ordinary forward deletion still runs.
+ */
+export function deletePastProperties(source: string, position: number): BodyEntry | null {
+  const heading = headingAt(source, position)
+  if (heading === null) return null
+
+  const block = readPropertyBlock(source, heading)
+  const first = propertyBelow(source, block, position)
+  if (first === null || !collapsedProperty(source, heading, first)) return null
+
+  const firstIndex = block.properties.indexOf(first)
+  let last = first
+  for (let index = firstIndex + 1; index < block.properties.length; index += 1) {
+    const next = block.properties[index]!
+    if (!collapsedProperty(source, heading, next)) break
+    last = next
+  }
+
+  // A collapsed run that ends the file has no line to step onto. `last.lineEnd`
+  // would be `last.textEnd`, which reads as "caret on the hidden line" and
+  // reveals the raw property, so stay put instead.
+  if (last.ending === '') return { changes: [], selection: position }
+
+  return { changes: [], selection: last.lineEnd }
+}
+
+/**
+ * Where the caret lands when stepping back over the hidden property run that
+ * ends just above the caret: the end of the last visible property before the
+ * run, or the heading end when the run starts the block.
+ */
+function runStart(
+  source: string,
+  heading: OutlineHeading,
+  block: ReturnType<typeof readPropertyBlock>,
+  above: PropertyLine
+): number {
+  let index = block.properties.indexOf(above)
+  while (index > 0) {
+    const previous = block.properties[index - 1]!
+    if (!collapsedProperty(source, heading, previous)) return previous.textEnd
+    index -= 1
+  }
+  return heading.lineEnd
+}
+
+/**
+ * Backspace at column 0 of a line directly after a hidden parseable
+ * `deadline::` or `closed::` line: remove an empty line (or stop before
+ * merging text into the property) and place the caret cleanly above the whole
+ * collapsed run — at the end of the last visible property, or at the heading
+ * end when there is none. Works for any following line, not only the one after
+ * the whole property block.
  */
 export function backspacePastProperties(source: string, position: number): BodyEntry | null {
   const heading = headingAt(source, position)
   if (heading === null) return null
 
   const block = readPropertyBlock(source, heading)
-  const last = block.properties[block.properties.length - 1]
-  if (last === undefined || position !== block.end || last.ending === '') return null
-  const collapsibleClosed = last.key === 'closed' && heading.state === 'DONE'
-  if (last.key !== 'deadline' && !collapsibleClosed) return null
-  if (parseDeadlineDate(source.slice(last.valueFrom, last.textEnd).trim()) === null) return null
+  const above = propertyEndingAt(block, position)
+  if (above === null || !collapsedProperty(source, heading, above)) return null
 
   let textEnd = position
   while (textEnd < source.length && source[textEnd] !== '\n' && source[textEnd] !== '\r') {
     textEnd += 1
   }
   const ending = endingAt(source, textEnd)
+  // Never leave the caret on the hidden line itself; step to the last visible
+  // line before the whole collapsed run.
+  const selection = runStart(source, heading, block, above)
 
   if (textEnd === position) {
-    // Empty line at EOF: drop the trailing newline after `deadline::`.
+    // Empty line at EOF: drop the trailing newline after the hidden property.
     if (ending === '') {
       return {
-        changes: [{ from: last.textEnd, to: block.end, insert: '' }],
-        selection: heading.lineEnd
+        changes: [{ from: above.textEnd, to: position, insert: '' }],
+        selection
       }
     }
     // Empty line followed by more content: drop just this empty line.
     return {
       changes: [{ from: position, to: position + ending.length, insert: '' }],
-      selection: heading.lineEnd
+      selection
     }
   }
 
-  // Non-empty body line: never merge body text onto `deadline:: YYYY-MM-DD`.
-  return { changes: [], selection: heading.lineEnd }
+  // Non-empty line (body or another property): never merge it into the hidden
+  // `deadline::`/`closed::` line.
+  return { changes: [], selection }
 }

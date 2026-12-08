@@ -33,10 +33,12 @@ import {
   formatCalendarDay,
   isDailyFilename,
   needsTitleProperty,
+  normalizeDisplayTitle,
   splitDocumentTitle,
   titleFromFilename
 } from '../../shared/filename'
 import { createLinkResolver, type LinkTarget } from '../../shared/links'
+import { outlineHeadings } from '../../shared/markdown'
 import { AGENDA_ENTRY, createBackStack, type BackEntry } from './back-stack'
 import type { BacklinksPanel } from './backlinks'
 import type { SaveBanner } from './banner'
@@ -70,7 +72,11 @@ export interface NavigatorOptions {
 export interface Navigator {
   /** Adopt the Document the editor was created with. */
   initial(bootstrap: BootstrapState): Promise<void>
-  navigate: (documentPath: string, position?: EditorPosition) => Promise<void>
+  navigate: (
+    documentPath: string,
+    position?: EditorPosition,
+    node?: LiveHeadingHint
+  ) => Promise<void>
   openItem: (item: SwitcherRecord) => Promise<void>
   openResult: (result: SearchRecord) => Promise<void>
   openToday: () => Promise<void>
@@ -124,6 +130,100 @@ interface CurrentDocument {
   draft: boolean
 }
 
+/**
+ * A Node remembered by the Index. Its heading path is the stable identity: the
+ * line and offset drift as soon as unsaved edits move text above the target.
+ */
+export interface LiveHeadingHint {
+  /** Ancestors and the heading itself, joined with ` › `. */
+  headingPath: string
+  /** The line the Index recorded, used only to choose between duplicates. */
+  line?: number
+}
+
+/** The full heading path the Index gives a Node: ancestors, then itself. */
+function headingPathWith(ancestors: string, title: string): string {
+  return ancestors === '' ? title : `${ancestors} › ${title}`
+}
+
+function lineAtOffset(text: string, offset: number): number {
+  let line = 0
+  for (let index = 0; index < offset && index < text.length; index += 1) {
+    if (text[index] === '\n') line += 1
+  }
+  return line
+}
+
+/**
+ * Find a Node's heading in the live buffer, returning the offset of its first
+ * character. Same-Document jumps arrive with Index offsets that predate any
+ * unsaved edits above the target; the heading path survives those edits, so it
+ * is what a jump resolves against.
+ */
+export function resolveLiveHeadingOffset(
+  text: string,
+  hint: LiveHeadingHint
+): number | null {
+  const wanted = hint.headingPath.trim()
+  if (wanted === '') return null
+
+  const stack: { title: string; level: number }[] = []
+  let best: { offset: number; distance: number } | null = null
+
+  for (const heading of outlineHeadings(text)) {
+    while (stack.length > 0 && stack[stack.length - 1]!.level >= heading.level) stack.pop()
+    const path = [...stack.map((entry) => entry.title), heading.title].join(' › ')
+    stack.push({ title: heading.title, level: heading.level })
+
+    if (path !== wanted) continue
+
+    const distance =
+      hint.line === undefined ? 0 : Math.abs(lineAtOffset(text, heading.from) - hint.line)
+    if (best === null || distance < best.distance) {
+      best = { offset: heading.from, distance }
+    }
+  }
+
+  return best?.offset ?? null
+}
+
+/**
+ * The Agenda rides the back stack with one optional return entry. Only the
+ * opening that pushed that entry may pop it: re-entering the Agenda through
+ * Back must leave the entries beneath it alone when the reader later leaves.
+ */
+export interface AgendaReturnTracker {
+  /** The Agenda opened; `pushed` says whether it added a return entry. */
+  opened(pushed: boolean): void
+  /** The Agenda was re-entered through Back, so it pushed nothing this time. */
+  reentered(): void
+  /** The Agenda closed through Back, consuming its return entry. */
+  closed(): void
+  /** Pop the return entry only when this opening put it there. */
+  leave(pop: () => void): boolean
+}
+
+export function createAgendaReturnTracker(): AgendaReturnTracker {
+  let pushed = false
+  return {
+    opened(didPush) {
+      pushed = didPush
+    },
+    reentered() {
+      pushed = false
+    },
+    closed() {
+      pushed = false
+    },
+    leave(pop) {
+      const shouldPop = pushed
+      pushed = false
+      if (shouldPop) pop()
+      return shouldPop
+    }
+  }
+}
+
 function stampOf(snapshot: DocumentSnapshot): DocumentStamp {
   return { exists: snapshot.exists, mtimeMs: snapshot.mtimeMs, hash: snapshot.hash }
 }
@@ -157,6 +257,7 @@ function refusalMessage(reason: string): string {
 export function createNavigator(options: NavigatorOptions): Navigator {
   const { api, editor, reveal, banner, title, sidebar, backlinks } = options
   const backStack = createBackStack()
+  const agendaReturn = createAgendaReturnTracker()
 
   let prefs: UiPrefs = {
     sidebarCollapsed: options.initialPrefs.sidebarCollapsed,
@@ -175,6 +276,12 @@ export function createNavigator(options: NavigatorOptions): Navigator {
   let undo: UndoPersistence | null = null
   let applyingReload = false
   let switching = false
+  /**
+   * A draft's first body keystroke creates its file lazily. Every navigation
+   * waits for this before switching, so the typed body is already on disk and
+   * the committed path is the one the next Document replaces.
+   */
+  let draftCommitInFlight: Promise<boolean> | null = null
   let backlinkTimer: ReturnType<typeof setTimeout> | null = null
   let backlinkRequest = 0
   let agendaOpen = false
@@ -247,6 +354,9 @@ export function createNavigator(options: NavigatorOptions): Navigator {
 
   function createController(documentPath: string, stamp: DocumentStamp): void {
     save?.cancel()
+    // The old schedule must not fire after this Document is gone: its timer
+    // would write a stale snapshot under the new path's undo file.
+    undo?.cancel()
     save = createSaveController({
       api,
       documentPath,
@@ -269,8 +379,11 @@ export function createNavigator(options: NavigatorOptions): Navigator {
         if (current.documentPath !== null) {
           current = currentDocumentFrom(current.documentPath, split.title)
         }
+        // The reload replaces the history with fresh bytes; a pending undo
+        // debounce from before the reload would serialize the stale document.
+        undo?.cancel()
         applyingReload = true
-        editor.replaceDoc(split.body)
+        editor.resetDoc(split.body)
         applyingReload = false
         syncChrome()
       },
@@ -386,11 +499,25 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     if (!agendaOpen) return
     agendaOpen = false
     options.onAgenda(null)
-    backStack.pop()
+    // Only the opening that pushed a return entry may pop it. An Agenda
+    // re-entered through Back sits above someone else's entry, which a plain
+    // pop here would silently discard.
+    agendaReturn.leave(() => backStack.pop())
     syncChrome()
   }
 
+  /** A draft is worth committing once either the Title or the body has words. */
+  function draftHasContent(): boolean {
+    return editor.text() !== '' || normalizeDisplayTitle(title.value()) !== ''
+  }
+
   async function flushCurrent(): Promise<boolean> {
+    // A lazy draft commit may still be writing the body. Finish it first so the
+    // flush that follows sees a real Document, not the empty draft shell.
+    if (draftCommitInFlight !== null) {
+      const committed = await draftCommitInFlight
+      if (!committed) return false
+    }
     if (current.draft) return true
     if (save === null) return true
 
@@ -416,8 +543,11 @@ export function createNavigator(options: NavigatorOptions): Navigator {
   }
 
   async function adoptSavedCopy(savedPath: string): Promise<void> {
+    // The old instance's debounce timer would otherwise fire later and write
+    // the copy's snapshot over the original Document's undo file.
+    undo?.cancel()
     current = currentDocumentFrom(savedPath, current.titleProperty)
-    undo = createUndoPersistence(api, savedPath, editor.snapshot)
+    undo = createUndoPersistence(api, savedPath, editor.snapshot, api.timings.undoSaveDelayMs)
     recordRecent(savedPath)
     await refreshDocuments()
     syncChrome()
@@ -448,29 +578,108 @@ export function createNavigator(options: NavigatorOptions): Navigator {
   }
 
   /**
+   * Create the draft's file on the first body keystroke. This is deliberately
+   * not `commitDraft`: the editor must never be reloaded here, because the
+   * person keeps typing while the IPC call is out. The file gets the buffer as
+   * it was when the write started; any newer characters are marked dirty on the
+   * fresh controller so the normal debounce writes them next.
+   */
+  async function commitDraftFromEdit(): Promise<boolean> {
+    const createdBody = editor.text()
+    const draftTitle = title.value()
+
+    try {
+      const result = await api.createDocument(draftTitle, createdBody)
+      if (!current.draft) return true
+
+      const stem = titleFromFilename(fileName(result.documentPath))
+      const titleProp = needsTitleProperty(result.title, stem) ? result.title : null
+      current = currentDocumentFrom(result.documentPath, titleProp)
+
+      // Show the committed Title without moving focus out of the editor.
+      title.show({
+        title: current.title,
+        isDaily: current.isDaily,
+        subtitle: current.isDaily ? dailySubtitle(current.title) : null
+      })
+      createController(result.documentPath, result.stamp)
+      // Persist undo for the first keystroke, and if the user typed past the
+      // captured bytes while `createDocument` was in flight, mark the buffer
+      // dirty immediately before awaiting `refreshDocuments()` so a close or
+      // navigation during the refresh cannot drop those characters.
+      undo?.touch()
+      if (editor.text() !== createdBody) {
+        save?.touch()
+      }
+      recordRecent(result.documentPath)
+
+      await refreshDocuments()
+      if (!title.isEditing()) {
+        syncChrome()
+      } else {
+        sidebar.render(documents, current.documentPath, prefs.recentDocuments)
+      }
+      return true
+    } catch (error) {
+      reveal.flash(`Could not create the Document — ${reasonOf(error)}`)
+      return false
+    }
+  }
+
+  /** Coalesce the first body keystroke into one in-flight draft creation. */
+  function startDraftCommit(): void {
+    if (draftCommitInFlight !== null) return
+    draftCommitInFlight = commitDraftFromEdit().finally(() => {
+      draftCommitInFlight = null
+    })
+  }
+
+  /**
    * The shared navigation body. `pushCurrent` is false only when the caller
    * already pushed a view (the Agenda) in place of the Document it leaves.
    */
   async function navigateTo(
     documentPath: string,
     position: EditorPosition | undefined,
-    pushCurrent: boolean
+    pushCurrent: boolean,
+    node?: LiveHeadingHint
   ): Promise<void> {
     await title.settle()
 
-    if (current.draft) {
-      // Moving away from a draft commits it as an Untitled Document first.
-      const committed = await commitDraft('')
+    if (draftCommitInFlight !== null) {
+      const committed = await draftCommitInFlight
+      if (!committed) return
+    }
+
+    if (current.draft && draftHasContent()) {
+      // Moving away from a draft with words commits it as a Document first.
+      // An untouched draft (no Title, no body) is simply abandoned below.
+      const committed = await commitDraft(title.value())
       if (!committed) return
     }
 
     if (current.documentPath === documentPath) {
       if (position !== undefined) {
+        let target = position
+        // The Index's offsets were taken from bytes that may have moved since,
+        // and the autosave debounce can finish while the switcher is open
+        // (`isDirty()` goes false while its rows keep the older offsets).
+        // Resolve a Node against the live buffer whenever we have one.
+        const liveOffset =
+          node === undefined ? null : resolveLiveHeadingOffset(editor.text(), node)
+        if (liveOffset !== null) {
+          target = { caret: liveOffset }
+        } else if (save?.isDirty() === true) {
+          // No heading to resolve against: flush first so the disk the offsets
+          // came from is at least current.
+          if (!(await flushCurrent())) return
+        }
+
         if (pushCurrent) {
           const previous = captureForCurrent()
           if (previous !== null) backStack.push(previous)
         }
-        editor.goTo(position)
+        editor.goTo(target)
         options.onBackAvailability(backStack.canGoBack())
       }
       editor.focus()
@@ -498,7 +707,11 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     editor.focus()
   }
 
-  async function navigate(documentPath: string, position?: EditorPosition): Promise<void> {
+  async function navigate(
+    documentPath: string,
+    position?: EditorPosition,
+    node?: LiveHeadingHint
+  ): Promise<void> {
     if (switching) return
     await title.settle()
     if (switching) return
@@ -506,7 +719,7 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     leaveAgendaView()
     switching = true
     try {
-      await navigateTo(documentPath, position, true)
+      await navigateTo(documentPath, position, true, node)
     } finally {
       switching = false
     }
@@ -517,23 +730,34 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     await title.settle()
     if (switching) return
 
-    if (current.draft) {
-      const committed = await commitDraft('')
-      if (!committed) return
-    }
-
-    if (!(await flushCurrent())) return
-
-    if (agendaOpen) {
-      options.onAgenda(await loadAgenda())
-      return
-    }
-
+    // Hold the switch across the flush and the transition: another navigation
+    // must not interleave between the guard above and the Agenda becoming open.
     switching = true
     try {
+      if (draftCommitInFlight !== null) {
+        const committed = await draftCommitInFlight
+        if (!committed) return
+      }
+
+      if (current.draft && draftHasContent()) {
+        const committed = await commitDraft(title.value())
+        if (!committed) return
+      }
+
+      if (!(await flushCurrent())) return
+
+      if (agendaOpen) {
+        options.onAgenda(await loadAgenda())
+        return
+      }
+
+      const beforeSize = backStack.size()
       const previous = captureForCurrent()
       if (previous !== null) backStack.push(previous)
 
+      // A deduplicated push leaves the earlier entry untouched; recording
+      // `true` here would let leaving the Agenda pop someone else's Document.
+      agendaReturn.opened(backStack.size() > beforeSize)
       agendaOpen = true
       await refreshDocuments()
       const agenda = await loadAgenda()
@@ -547,7 +771,8 @@ export function createNavigator(options: NavigatorOptions): Navigator {
   async function closeAgenda(): Promise<void> {
     if (switching || !agendaOpen) return
     await title.settle()
-    if (switching) return
+    // Another switch may have finished while the Title settled.
+    if (switching || !agendaOpen) return
 
     switching = true
     try {
@@ -555,6 +780,7 @@ export function createNavigator(options: NavigatorOptions): Navigator {
       options.onAgenda(null)
 
       const entry = backStack.pop()
+      agendaReturn.closed()
       options.onBackAvailability(backStack.canGoBack())
 
       if (entry !== undefined && entry.agenda !== true) {
@@ -588,7 +814,12 @@ export function createNavigator(options: NavigatorOptions): Navigator {
       backStack.push(AGENDA_ENTRY)
       syncChrome()
 
-      await navigateTo(row.documentPath, { offset: row.offset, line: row.line }, false)
+      await navigateTo(
+        row.documentPath,
+        { offset: row.offset, line: row.line },
+        false,
+        { headingPath: headingPathWith(row.headingPath, row.title), line: row.line }
+      )
     } finally {
       switching = false
     }
@@ -744,10 +975,15 @@ export function createNavigator(options: NavigatorOptions): Navigator {
   }
 
   async function openItem(item: SwitcherRecord): Promise<void> {
-    await navigate(
-      item.documentPath,
-      item.kind === 'node' ? { offset: item.offset, line: item.line } : undefined
-    )
+    if (item.kind !== 'node') {
+      await navigate(item.documentPath)
+      return
+    }
+
+    await navigate(item.documentPath, { offset: item.offset, line: item.line }, {
+      headingPath: headingPathWith(item.headingPath, item.title),
+      line: item.line
+    })
   }
 
   async function openResult(result: SearchRecord): Promise<void> {
@@ -874,7 +1110,11 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     switch (resolution.kind) {
       case 'resolved': {
         const record = resolution.target
-        await navigate(record.documentPath, { offset: record.offset, line: record.line })
+        const node =
+          record.kind === 'node'
+            ? { headingPath: headingPathWith(record.headingPath, record.title), line: record.line }
+            : undefined
+        await navigate(record.documentPath, { offset: record.offset, line: record.line }, node)
         return
       }
 
@@ -915,24 +1155,34 @@ export function createNavigator(options: NavigatorOptions): Navigator {
   }
 
   async function openToday(): Promise<void> {
+    if (switching) return
+    await title.settle()
+    if (switching) return
+
     const day = formatCalendarDay(new Date())
-    leaveAgendaView()
     if (!current.draft && current.isDaily && current.title === day) {
+      leaveAgendaView()
       syncChrome()
       editor.focus()
       return
     }
 
-    await refreshDocuments()
-    const existing = documents.find((document) => document.isDaily && document.title === day)
-
-    if (existing !== undefined) {
-      await navigate(existing.documentPath)
-      return
+    // Hold the switch across the Index read, then release it for the ordinary
+    // navigate/create path (which takes the lock itself). Without this, another
+    // switch could begin while the Index answers and replace the buffer under us.
+    let documentPath: string | null = null
+    switching = true
+    try {
+      await refreshDocuments()
+      const existing = documents.find((document) => document.isDaily && document.title === day)
+      if (existing !== undefined) documentPath = existing.documentPath
+      else if (workspaceDir !== '') documentPath = `${workspaceDir}${day}.md`
+    } finally {
+      switching = false
     }
 
-    if (workspaceDir !== '') {
-      await navigate(`${workspaceDir}${day}.md`)
+    if (documentPath !== null) {
+      await navigate(documentPath)
       return
     }
 
@@ -942,6 +1192,10 @@ export function createNavigator(options: NavigatorOptions): Navigator {
   async function createDraft(): Promise<void> {
     if (switching) return
     await title.settle()
+    if (draftCommitInFlight !== null) {
+      const committed = await draftCommitInFlight
+      if (!committed) return
+    }
     if (switching) return
     leaveAgendaView()
     if (current.draft) {
@@ -997,6 +1251,10 @@ export function createNavigator(options: NavigatorOptions): Navigator {
   }
 
   async function commitTitle(titleText: string): Promise<TitleCommitResult> {
+    if (draftCommitInFlight !== null) {
+      const committed = await draftCommitInFlight
+      if (!committed) return 'refused'
+    }
     if (current.draft) return (await commitDraft(titleText)) ? 'ok' : 'refused'
     if (current.documentPath === null) return 'refused'
     if (current.isDaily) {
@@ -1007,7 +1265,17 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     if (!(await flushCurrent())) return 'refused'
 
     const oldPath = current.documentPath
-    const result = await api.renameDocument(oldPath, titleText)
+    let result: Awaited<ReturnType<OrgxApi['renameDocument']>>
+    try {
+      result = await api.renameDocument(oldPath, titleText)
+    } catch (error) {
+      // The rename failed before the Title was committed: keep the old Title
+      // and tell the reader, never leave the header lying about the filename.
+      const message = `Could not rename that Document — ${reasonOf(error)}`
+      title.setError(message)
+      reveal.flash(message)
+      return 'refused'
+    }
 
     if (result.kind === 'refused') {
       const message = refusalMessage(result.reason)
@@ -1045,15 +1313,30 @@ export function createNavigator(options: NavigatorOptions): Navigator {
       return
     }
 
-    if (!current.draft && !(await flushCurrent())) return
-
-    const entry = backStack.pop()
-    options.onBackAvailability(backStack.canGoBack())
-    if (entry === undefined) return
-
+    // The flush is part of the switch: setting the flag afterwards would let
+    // another navigation start while this one is mid-flight and pop twice.
     switching = true
     try {
+      if (draftCommitInFlight !== null) {
+        const committed = await draftCommitInFlight
+        if (!committed) return
+      }
+
+      // Typed body text must never be lost on Esc/⌘[: commit the draft first.
+      // An untouched draft (or one the Title's Esc already reverted) has no
+      // content and is simply abandoned.
+      if (current.draft && draftHasContent()) {
+        if (!(await commitDraft(title.value()))) return
+      }
+
+      if (!current.draft && !(await flushCurrent())) return
+
+      const entry = backStack.pop()
+      options.onBackAvailability(backStack.canGoBack())
+      if (entry === undefined) return
+
       if (entry.agenda === true) {
+        agendaReturn.reentered()
         agendaOpen = true
         const agenda = await loadAgenda()
         await refreshDocuments()
@@ -1117,9 +1400,14 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     currentDocumentPath: () => current.documentPath,
     currentTitle: () => current.title,
     noteEdit: () => {
-      if (applyingReload) return
+      if (applyingReload || switching) return
       save?.touch()
       undo?.touch()
+      // The first body keystroke in a draft turns it into a real Document
+      // without a Title commit ever firing (the Title blurred while empty).
+      if (current.draft && editor.text() !== '' && !title.isEditing()) {
+        startDraftCommit()
+      }
     },
     reloadFromDisk: async () => {
       await save?.reloadFromDisk()

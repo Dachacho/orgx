@@ -1,4 +1,14 @@
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  lstatSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  readlinkSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -10,6 +20,20 @@ function workspace(): string {
   const root = mkdtempSync(join(tmpdir(), 'orgx-documents-'))
   roots.push(root)
   return root
+}
+
+/** Whether this volume treats `Probe-Case.md` and `probe-case.md` as one file. */
+function caseInsensitiveVolume(): boolean {
+  const root = workspace()
+  writeFileSync(join(root, 'Probe-Case.md'), '', 'utf8')
+  return existsSync(join(root, 'probe-case.md'))
+}
+
+/** Whether this volume treats NFC and NFD spellings as one filename. */
+function normalizationInsensitiveVolume(): boolean {
+  const root = workspace()
+  writeFileSync(join(root, 'Cafe\u0301-probe.md'), '', 'utf8')
+  return existsSync(join(root, 'Caf\u00e9-probe.md'))
 }
 
 afterEach(() => {
@@ -45,6 +69,50 @@ describe('createDocument', () => {
     const result = createDocument(root, 'Plan', '')
     expect(result.kind).toBe('existing')
     expect(readFileSync(join(root, 'Plan.md'), 'utf8')).toBe('old')
+  })
+
+  it('returns the on-disk casing when an existing Title is typed differently', () => {
+    const root = workspace()
+    writeFileSync(join(root, 'Plan.md'), 'old', 'utf8')
+
+    const result = createDocument(root, 'plan', '')
+
+    if (caseInsensitiveVolume()) {
+      const entry = readdirSync(root).find((name) => name.toLowerCase() === 'plan.md')
+      expect(result.kind).toBe('existing')
+      expect(entry).toBeDefined()
+      expect(result.documentPath).toBe(join(root, entry ?? ''))
+      expect(result.title).toBe('Plan')
+      expect(readFileSync(join(root, 'Plan.md'), 'utf8')).toBe('old')
+      return
+    }
+
+    // A case-sensitive volume has two Documents; typing `plan` creates `plan.md`.
+    expect(result.kind).toBe('created')
+    expect(result.documentPath).toBe(join(root, 'plan.md'))
+  })
+
+  it('returns the on-disk Unicode form when an existing Title is typed normalized', () => {
+    const root = workspace()
+    const nfd = 'Cafe\u0301.md'
+    const nfc = 'Caf\u00e9.md'
+    writeFileSync(join(root, nfd), 'old', 'utf8')
+
+    const result = createDocument(root, 'Caf\u00e9', '')
+
+    if (normalizationInsensitiveVolume()) {
+      const entry = readdirSync(root).find((name) => name.normalize('NFC') === nfc)
+      expect(result.kind).toBe('existing')
+      expect(entry).toBeDefined()
+      expect(result.documentPath).toBe(join(root, entry ?? ''))
+      expect(result.title.normalize('NFC')).toBe('Caf\u00e9')
+      return
+    }
+
+    // A normalization-sensitive volume keeps NFC and NFD as distinct Documents.
+    expect(result.kind).toBe('created')
+    expect(result.documentPath).toBe(join(root, nfc))
+    expect(readFileSync(join(root, nfd), 'utf8')).toBe('old')
   })
 
   it('creates a numbered sibling rather than clobbering a typed Title', () => {
@@ -96,6 +164,44 @@ describe('renameDocument', () => {
     expect(result).toEqual({ kind: 'refused', reason: 'collision' })
     expect(readFileSync(join(root, 'Old.md'), 'utf8')).toBe('one')
     expect(readFileSync(join(root, 'New.md'), 'utf8')).toBe('two')
+  })
+
+  it('refuses to rename over a symlink pointing at the Document', () => {
+    const root = workspace()
+    writeFileSync(join(root, 'Plan.md'), 'body\n', 'utf8')
+    symlinkSync('Plan.md', join(root, 'New.md'))
+
+    const result = renameDocument(root, join(root, 'Plan.md'), 'New')
+
+    // A symlink is a distinct entry, not the Document it resolves to: renaming
+    // over it would silently replace the link instead of refusing the collision.
+    expect(result).toEqual({ kind: 'refused', reason: 'collision' })
+    expect(lstatSync(join(root, 'New.md')).isSymbolicLink()).toBe(true)
+    expect(readlinkSync(join(root, 'New.md'))).toBe('Plan.md')
+    expect(readFileSync(join(root, 'Plan.md'), 'utf8')).toBe('body\n')
+  })
+
+  it('treats a case-only rename as one file only when the volume does', () => {
+    const root = workspace()
+    writeFileSync(join(root, 'Plan.md'), 'one', 'utf8')
+
+    if (caseInsensitiveVolume()) {
+      const renamed = renameDocument(root, join(root, 'Plan.md'), 'PLAN')
+      expect(renamed.kind).toBe('renamed')
+      if (renamed.kind !== 'renamed') throw new Error('rename was refused')
+      expect(renamed.documentPath).toBe(join(root, 'PLAN.md'))
+      expect(readdirSync(root)).toEqual(['PLAN.md'])
+      expect(readFileSync(join(root, 'PLAN.md'), 'utf8')).toBe('one')
+      return
+    }
+
+    // On a case-sensitive volume `Plan.md` and `PLAN.md` are distinct Documents.
+    writeFileSync(join(root, 'PLAN.md'), 'two', 'utf8')
+
+    const refused = renameDocument(root, join(root, 'Plan.md'), 'PLAN')
+    expect(refused).toEqual({ kind: 'refused', reason: 'collision' })
+    expect(readFileSync(join(root, 'Plan.md'), 'utf8')).toBe('one')
+    expect(readFileSync(join(root, 'PLAN.md'), 'utf8')).toBe('two')
   })
 
   it('refuses to rename a Daily Document', () => {
