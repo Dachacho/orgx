@@ -232,6 +232,16 @@ function unfoldAround(view: EditorView, target: number): StateEffect<unknown>[] 
 }
 
 /**
+ * `Mod-[` belongs to Back navigation, not to CodeMirror's `indentLess`. Drop
+ * the default binding so it can never edit the buffer; the explicit no-op
+ * binding below handles the chord without stopping it from reaching the
+ * window-level handler that performs Back.
+ */
+const defaultKeymapWithoutIndentLess = defaultKeymap.filter(
+  (binding) => binding.key !== 'Mod-['
+)
+
+/**
  * The editing surface: CodeMirror over the raw Markdown buffer, with the
  * outline extensions layered on. The buffer is the document; nothing here
  * parses, rewrites or reflows it.
@@ -255,7 +265,10 @@ export function createOutlineEditor(options: OutlineEditorOptions): OutlineEdito
       ...taskKeymap(options.onNotice),
       ...historyKeymap,
       ...foldKeymap,
-      ...defaultKeymap
+      // Back is navigation, not an edit. Mark the chord handled so
+      // `indentLess` cannot run, but let it bubble to the window handler.
+      { key: 'Mod-[', run: () => true, preventDefault: true },
+      ...defaultKeymapWithoutIndentLess
     ]),
     history(),
     EditorView.lineWrapping,
@@ -347,13 +360,33 @@ export function createOutlineEditor(options: OutlineEditorOptions): OutlineEdito
       })
     },
     resetDoc: (text: string) => {
-      // TEMPORARY CONTRACT (issue #19 Worker 2): replace with a fresh EditorState
-      // whose history is empty. This stub keeps the current behavior so
-      // navigation compiles while Worker 2 builds the real reset.
-      view.dispatch({
-        changes: { from: 0, to: view.state.doc.length, insert: text },
-        scrollIntoView: true,
-        annotations: Transaction.addToHistory.of(false)
+      // A reload is not an edit: build a new state so CodeMirror cannot map the
+      // pre-reload history onto the new bytes (ADR 0005). A transaction would
+      // keep or remap that history, and stale undo would then corrupt a save.
+      const previous = view.state
+      const scrollTop = view.scrollDOM.scrollTop
+      const length = text.length
+      const anchor = Math.min(Math.max(0, previous.selection.main.anchor), length)
+      const head = Math.min(Math.max(0, previous.selection.main.head), length)
+
+      loading = true
+      try {
+        view.setState(
+          EditorState.create({
+            doc: text,
+            selection: { anchor, head },
+            extensions
+          })
+        )
+      } finally {
+        loading = false
+      }
+
+      view.scrollDOM.scrollTop = scrollTop
+      // CodeMirror measures after a state swap; restore one frame later so its
+      // own scroll adjustment cannot win the race.
+      requestAnimationFrame(() => {
+        if (view.dom.isConnected) view.scrollDOM.scrollTop = scrollTop
       })
     },
     appendDoc: (suffix: string) => {
