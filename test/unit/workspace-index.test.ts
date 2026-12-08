@@ -156,6 +156,81 @@ describe('Workspace Index', () => {
     expect(titles(index.documents())).toEqual(['a'])
   })
 
+  it('reuses a well-formed cache, but rebuilds it when a Node is damaged', () => {
+    const { workspace, cache } = box()
+    const documentPath = join(workspace, 'a.md')
+    writeFileSync(documentPath, '# Alpha\ndeadline:: 2026-12-01\nbody\n', 'utf8')
+
+    const first = createWorkspaceIndex({ workspace, cacheFile: cache })
+    expect(first.documents()[0]?.nodes).toHaveLength(1)
+
+    const payload = JSON.parse(readFileSync(cache, 'utf8')) as {
+      documents: Array<{ nodes: unknown[] }>
+    }
+    expect(payload.documents[0]?.nodes).toHaveLength(1)
+
+    const reparsed: string[] = []
+    const second = createWorkspaceIndex({
+      workspace,
+      cacheFile: cache,
+      onParse: (parsedPath) => reparsed.push(parsedPath)
+    })
+    expect(titles(second.documents())).toEqual(['a'])
+    expect(reparsed).toEqual([])
+
+    payload.documents[0]!.nodes = [{}]
+    writeFileSync(cache, JSON.stringify(payload), 'utf8')
+
+    const third = createWorkspaceIndex({
+      workspace,
+      cacheFile: cache,
+      onParse: (parsedPath) => reparsed.push(parsedPath)
+    })
+    expect(titles(third.documents())).toEqual(['a'])
+    expect(reparsed).toEqual([documentPath])
+    expect(third.documents()[0]?.nodes[0]).toMatchObject({
+      title: 'Alpha',
+      deadline: '2026-12-01'
+    })
+  })
+
+  it('rejects cached Nodes whose required fields are missing or the wrong type', () => {
+    const { workspace, cache } = box()
+    const documentPath = join(workspace, 'a.md')
+    writeFileSync(documentPath, '# Alpha\nbody\n', 'utf8')
+
+    const first = createWorkspaceIndex({ workspace, cacheFile: cache })
+    first.documents()
+
+    const payload = JSON.parse(readFileSync(cache, 'utf8')) as {
+      documents: Array<{ nodes: Array<Record<string, unknown>> }>
+    }
+    const validNode = payload.documents[0]!.nodes[0]!
+    const damagedNodes: Array<Record<string, unknown>> = [
+      {},
+      { ...validNode, title: 7 },
+      { ...validNode, state: 'NEVER' },
+      { ...validNode, deadline: 1 },
+      { ...validNode, properties: { deadline: 1 } },
+      { ...validNode, body: 7 }
+    ]
+
+    for (const damaged of damagedNodes) {
+      payload.documents[0]!.nodes = [validNode, damaged]
+      writeFileSync(cache, JSON.stringify(payload), 'utf8')
+
+      const reparsed: string[] = []
+      const index = createWorkspaceIndex({
+        workspace,
+        cacheFile: cache,
+        onParse: (parsedPath) => reparsed.push(parsedPath)
+      })
+
+      expect(index.documents()[0]?.nodes).toHaveLength(1)
+      expect(reparsed).toEqual([documentPath])
+    }
+  })
+
   it('keeps an unreadable file searchable by filename', () => {
     const { workspace, cache } = box()
     writeFileSync(join(workspace, 'broken.md'), '# Whatever\n', 'utf8')
@@ -218,6 +293,54 @@ describe('Workspace Index', () => {
     })
 
     expect(index.search('absent')).toEqual([])
+  })
+
+  it('matches a composed (NFC) query against decomposed (NFD) Titles and lines', () => {
+    const { workspace, cache } = box()
+    const decomposed = 'Cafe\u0301'
+    const composed = 'Café'
+    const documentPath = join(workspace, `${decomposed} Noir.md`)
+    writeFileSync(
+      documentPath,
+      `# ${decomposed}\nPre ${decomposed} then stop\n${decomposed} then stop\n`,
+      'utf8'
+    )
+
+    const index = createWorkspaceIndex({ workspace, cacheFile: cache })
+    index.refresh()
+
+    const hits = index.search(composed)
+    expect(hits.find((hit) => hit.snippet === `${composed} Noir`)).toMatchObject({
+      documentPath,
+      line: 0,
+      matchStart: 0,
+      matchLength: composed.length
+    })
+    expect(hits.find((hit) => hit.snippet === `# ${composed}`)).toMatchObject({
+      line: 0,
+      matchStart: 2,
+      matchLength: composed.length
+    })
+    expect(hits.find((hit) => hit.line === 1)).toMatchObject({
+      snippet: `Pre ${composed} then stop`,
+      matchStart: 4,
+      matchLength: composed.length
+    })
+
+    // Composition shortened the line before the match, so its offset must be
+    // measured on the NFC text the snippet is cut from.
+    expect(index.search('stop').find((hit) => hit.line === 2)).toMatchObject({
+      snippet: `${composed} then stop`,
+      matchStart: 10,
+      matchLength: 4
+    })
+
+    // The Title's own offsets do the same work: "Café Noir" composes before "Noir".
+    expect(index.search('Noir')[0]).toMatchObject({
+      snippet: `${composed} Noir`,
+      matchStart: 5,
+      matchLength: 4
+    })
   })
 
   it('exposes Link targets and Backlinks without a second store', () => {
