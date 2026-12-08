@@ -163,6 +163,36 @@ describe('parseCapture', () => {
     }
   })
 
+  it('respects an explicit year on a month and day, leaving no fragments', () => {
+    expect(parseCapture('Tax due dec 1, 2026', monday)).toEqual({
+      heading: 'Tax due',
+      state: 'TODO',
+      deadline: '2026-12-01',
+      badge: 'Dec 1'
+    })
+    expect(parseCapture('Tax due dec 1 2026', monday)).toEqual({
+      heading: 'Tax due',
+      state: 'TODO',
+      deadline: '2026-12-01',
+      badge: 'Dec 1'
+    })
+    expect(parseCapture('Renew lease dec 1, 2027', monday)).toEqual({
+      heading: 'Renew lease',
+      state: 'TODO',
+      deadline: '2027-12-01',
+      badge: 'Dec 1, 2027'
+    })
+  })
+
+  it('keeps a partially understood year-qualified phrase literal', () => {
+    expect(parseCapture('Tax due dec 1, 26', monday)).toEqual({
+      heading: 'Tax due dec 1, 26',
+      state: null,
+      deadline: null,
+      badge: null
+    })
+  })
+
   it('returns null for whitespace, a bare state, or date-only input', () => {
     expect(parseCapture('', monday)).toBeNull()
     expect(parseCapture('   ', monday)).toBeNull()
@@ -198,6 +228,12 @@ describe('appendCaptureNode', () => {
     expect(appendCaptureNode('# A\n\n', 'Buy milk', monday)).toBe('# A\n\n# Buy milk\n')
     expect(appendCaptureNode('# A\n\n# B\n', 'Buy milk', monday)).toBe(
       '# A\n\n# B\n\n# Buy milk\n'
+    )
+  })
+
+  it('writes a TODO Node with a year-qualified month and day deadline', () => {
+    expect(appendCaptureNode('', 'Tax due dec 1, 2026', monday)).toBe(
+      '# TODO Tax due\ndeadline:: 2026-12-01\n'
     )
   })
 
