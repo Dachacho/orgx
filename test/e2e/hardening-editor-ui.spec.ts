@@ -1,4 +1,14 @@
-import { test } from './support'
+import { expect, type Page } from '@playwright/test'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import {
+  test,
+  FAST_POLL,
+  open,
+  readTextOrEmpty,
+  todayFile,
+  type Harness
+} from './support'
 
 /*
  * Track C (#20) E2E regressions.
@@ -175,11 +185,6 @@ test.describe('hidden property guards', () => {
     await app.close()
   })
 })
-
-import { expect, type Page } from '@playwright/test'
-import { writeFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { FAST_POLL, open, readTextOrEmpty, todayFile } from './support'
 
 test.describe('overlay keyboard safety', () => {
   const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
@@ -433,20 +438,6 @@ test.describe('draft and title safety', () => {
   })
 })
 
-
-// The imports for this block sit beside it so the parallel Track C workers
-// never edit the same top-of-file import line. Import declarations are
-// top-level either way.
-import { expect, type Page } from '@playwright/test'
-import { writeFileSync } from 'node:fs'
-import { join } from 'node:path'
-import {
-  FAST_POLL,
-  open,
-  readTextOrEmpty,
-  todayFile,
-  type Harness
-} from './support'
 
 test.describe('link autocomplete safety', () => {
   function dailyTitle(box: Harness): string {
