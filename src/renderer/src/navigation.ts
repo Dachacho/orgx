@@ -21,6 +21,7 @@ import type {
 } from '../../shared/api'
 import {
   buildAgenda,
+  closeAgendaTask,
   toggleAgendaRowState,
   type Agenda,
   type AgendaRow,
@@ -81,6 +82,10 @@ export interface Navigator {
   jumpToAgenda: (row: AgendaRow) => Promise<void>
   /** Mark an Agenda Task DONE through the atomic save path. */
   toggleAgendaState: (row: AgendaRow) => Promise<void>
+  /** Write `closed:: YYYY-MM-DD` to one finished Task. */
+  closeDoneTask: (row: AgendaRow) => Promise<void>
+  /** Write `closed:: YYYY-MM-DD` to every finished Task in one step. */
+  closeAllDoneTasks: () => Promise<void>
   isAgendaOpen: () => boolean
   /** A switcher/search create offer: `<title>.md`, then open it. */
   createAndOpen: (title: string) => Promise<void>
@@ -357,6 +362,7 @@ export function createNavigator(options: NavigatorOptions): Navigator {
         headingPath: item.headingPath,
         state: item.state,
         deadline: item.deadline,
+        closed: item.closed,
         line: item.line,
         offset: item.offset
       }))
@@ -367,7 +373,7 @@ export function createNavigator(options: NavigatorOptions): Navigator {
       return buildAgenda(agendaSources(await api.switcherItems()))
     } catch {
       reveal.flash('Could not read the Workspace.')
-      return { sections: [], rows: [], done: [] }
+      return { sections: [], rows: [], done: [], taskCount: 0 }
     }
   }
 
@@ -588,6 +594,35 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     }
   }
 
+  /**
+   * Write a changed body through the atomic path and keep the editor's stamp in
+   * step when the file on screen is the one that changed.
+   */
+  async function writeAgendaBody(
+    snapshot: DocumentSnapshot,
+    titleProperty: string | null,
+    nextBody: string
+  ): Promise<boolean> {
+    const nextText = composeDocumentText(titleProperty, nextBody)
+    const result = await api.write(snapshot.documentPath, nextText, stampOf(snapshot))
+    if (result.kind === 'conflict') {
+      reveal.flash('That Document changed on disk. Reopen the Agenda.')
+      options.onAgenda(await loadAgenda())
+      return false
+    }
+
+    // The Agenda and the editor must share one stamp after an in-place write;
+    // otherwise returning to the Document would look like an external edit.
+    if (current.documentPath === result.documentPath) {
+      applyingReload = true
+      editor.replaceDoc(nextBody)
+      applyingReload = false
+      save?.adoptDisk(stampOf(result))
+    }
+
+    return true
+  }
+
   async function toggleAgendaState(row: AgendaRow): Promise<void> {
     if (switching) return
 
@@ -604,36 +639,84 @@ export function createNavigator(options: NavigatorOptions): Navigator {
         return
       }
 
-      const nextText = composeDocumentText(split.title, nextBody)
-      const result = await api.write(row.documentPath, nextText, stampOf(snapshot))
-      if (result.kind === 'conflict') {
-        reveal.flash('That Document changed on disk. Reopen the Agenda.')
+      await writeAgendaBody(snapshot, split.title, nextBody)
+      await refreshDocuments()
+      options.onAgenda(await loadAgenda())
+    } catch (error) {
+      reveal.flash(`Could not update that Task — ${reasonOf(error)}`)
+    } finally {
+      switching = false
+    }
+  }
+
+  /** Close one finished Task by writing `closed:: <local today>`. */
+  async function closeDoneTask(row: AgendaRow): Promise<void> {
+    if (switching) return
+
+    switching = true
+    try {
+      if (!(await flushCurrent())) return
+
+      const snapshot = await api.readDocument(row.documentPath)
+      const split = splitDocumentTitle(snapshot.text)
+      const nextBody = closeAgendaTask(
+        split.body,
+        row.offset,
+        formatCalendarDay(new Date())
+      )
+      if (nextBody === null) {
+        reveal.flash('That Task is no longer in the file.')
         options.onAgenda(await loadAgenda())
         return
       }
 
-      // The Agenda and the editor must share one stamp after an in-place write;
-      // otherwise returning to the Document would look like an external edit.
-      if (current.documentPath === result.documentPath) {
-        applyingReload = true
-        editor.replaceDoc(nextBody)
-        applyingReload = false
-        save?.adoptDisk(stampOf(result))
+      await writeAgendaBody(snapshot, split.title, nextBody)
+      await refreshDocuments()
+      options.onAgenda(await loadAgenda())
+    } catch (error) {
+      reveal.flash(`Could not close that Task — ${reasonOf(error)}`)
+    } finally {
+      switching = false
+    }
+  }
+
+  /**
+   * Close every unclosed DONE Task. Rows inside one Document are edited from
+   * the bottom up so earlier insertions can never move a later heading offset.
+   */
+  async function closeAllDoneTasks(): Promise<void> {
+    if (switching) return
+
+    switching = true
+    try {
+      if (!(await flushCurrent())) return
+
+      const agenda = await loadAgenda()
+      const byDocument = new Map<string, AgendaRow[]>()
+      for (const row of agenda.done) {
+        const rows = byDocument.get(row.documentPath) ?? []
+        rows.push(row)
+        byDocument.set(row.documentPath, rows)
+      }
+
+      const isoDate = formatCalendarDay(new Date())
+      for (const [documentPath, rows] of byDocument) {
+        const snapshot = await api.readDocument(documentPath)
+        const split = splitDocumentTitle(snapshot.text)
+        let nextBody = split.body
+
+        for (const row of [...rows].sort((left, right) => right.offset - left.offset)) {
+          nextBody = closeAgendaTask(nextBody, row.offset, isoDate) ?? nextBody
+        }
+
+        if (nextBody === split.body) continue
+        await writeAgendaBody(snapshot, split.title, nextBody)
       }
 
       await refreshDocuments()
-      const nextAgenda = await loadAgenda()
-      options.onAgenda(nextAgenda)
-
-      if (
-        row.state === 'DONE' &&
-        !nextAgenda.rows.some((active) => active.id === row.id)
-      ) {
-        const suffix = row.dateLabel === '' ? '' : ` (${row.dateLabel})`
-        reveal.flash(`Reopened “${row.title}”${suffix} — due beyond the next 7 days.`)
-      }
+      options.onAgenda(await loadAgenda())
     } catch (error) {
-      reveal.flash(`Could not update that Task — ${reasonOf(error)}`)
+      reveal.flash(`Could not close the finished Tasks — ${reasonOf(error)}`)
     } finally {
       switching = false
     }
@@ -989,6 +1072,8 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     closeAgenda,
     jumpToAgenda,
     toggleAgendaState,
+    closeDoneTask,
+    closeAllDoneTasks,
     isAgendaOpen: () => agendaOpen,
     createAndOpen,
     captureToToday,

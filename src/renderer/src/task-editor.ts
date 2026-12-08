@@ -29,12 +29,13 @@ import {
   type KeyBinding
 } from '@codemirror/view'
 import type { NodeState, OutlineHeading } from '../../shared/markdown'
-import { formatDeadline, parseDeadlineDate, parseDeadlineInput } from './dates'
+import { formatCalendarDayLabel, formatDeadline, parseDeadlineDate, parseDeadlineInput } from './dates'
 import { outlineOf } from './outline'
 import { nodeIndexAt } from './structure'
 import {
   backspacePastProperties,
   enterPastProperties,
+  readNodeClosed,
   readNodeDeadline,
   setDeadline,
   toggleState
@@ -283,6 +284,49 @@ class DeadlineChipWidget extends WidgetType {
   }
 }
 
+/** A quiet `Closed Dec 8` chip; clicking it enters the raw property line. */
+class ClosedChipWidget extends WidgetType {
+  constructor(
+    private readonly from: number,
+    private readonly value: string
+  ) {
+    super()
+  }
+
+  eq(other: WidgetType): boolean {
+    return (
+      other instanceof ClosedChipWidget && other.from === this.from && other.value === this.value
+    )
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const iso = parseDeadlineDate(this.value)
+    const label = iso === null ? null : formatCalendarDayLabel(iso)
+
+    const chip = document.createElement('span')
+    chip.className = 'closed-chip'
+    chip.dataset.iso = iso ?? ''
+    chip.title = label === null ? this.value : `Closed ${label} — click to edit the line`
+    chip.textContent = label === null ? this.value : `Closed ${label}`
+
+    chip.addEventListener('mousedown', (event) => event.preventDefault())
+    chip.addEventListener('click', (event) => {
+      event.preventDefault()
+      event.stopPropagation()
+      // Entering the line makes the caret sit inside the hidden span, which
+      // reveals the raw `closed:: YYYY-MM-DD` in the next decoration pass.
+      view.dispatch({ selection: { anchor: this.from }, scrollIntoView: true })
+      view.focus()
+    })
+
+    return chip
+  }
+
+  ignoreEvent(): boolean {
+    return true
+  }
+}
+
 class DeadlineInputWidget extends WidgetType {
   constructor(
     private readonly headingFrom: number,
@@ -450,43 +494,60 @@ function buildTaskDecorations(state: EditorState, notice: Notice): DecorationSet
         const hidden = hiddenLine(state, deadline)
         if (hidden !== null) decorations.push(hidden)
       }
-      continue
+    } else if (deadline !== null) {
+      const value = deadlineValue(source, deadline)
+
+      if (parseDeadlineDate(value) === null) {
+        // Never dress an unreadable value as an accepted date: keep the raw line
+        // in place and mark it as needing a fix.
+        decorations.push(
+          Decoration.mark({
+            class: 'cm-deadline-invalid',
+            attributes: { 'data-parseable': 'false' }
+          }).range(deadline.from, deadline.textEnd)
+        )
+      } else {
+        const caretOnDeadline = head >= deadline.from && head <= deadline.textEnd
+        if (!caretOnDeadline) {
+          decorations.push(
+            Decoration.widget({
+              widget: new DeadlineChipWidget(heading.from, value),
+              side: 1
+            }).range(headingLine.to)
+          )
+
+          const hidden = hiddenLine(state, deadline)
+          if (hidden !== null) decorations.push(hidden)
+        }
+      }
     }
 
-    if (deadline === null) continue
+    // `closed::` is read-only in the editor: off-caret it collapses into a quiet
+    // chip after the deadline, and entering the raw line reveals it again.
+    const closed = readNodeClosed(source, heading)
+    if (closed === null) continue
 
-    const value = deadlineValue(source, deadline)
+    const closedValue = source.slice(closed.valueFrom, closed.textEnd).trim()
+    if (parseDeadlineDate(closedValue) === null) continue
 
-    if (parseDeadlineDate(value) === null) {
-      // Never dress an unreadable value as an accepted date: keep the raw line
-      // in place and mark it as needing a fix.
-      decorations.push(
-        Decoration.mark({
-          class: 'cm-deadline-invalid',
-          attributes: { 'data-parseable': 'false' }
-        }).range(deadline.from, deadline.textEnd)
-      )
-      continue
-    }
-
-    const caretOnDeadline = head >= deadline.from && head <= deadline.textEnd
-    if (caretOnDeadline) continue
+    const caretOnClosed = head >= closed.from && head <= closed.textEnd
+    if (caretOnClosed) continue
 
     decorations.push(
       Decoration.widget({
-        widget: new DeadlineChipWidget(heading.from, value),
-        side: 1
+        widget: new ClosedChipWidget(closed.from, closedValue),
+        side: 2
       }).range(headingLine.to)
     )
 
-    const hidden = hiddenLine(state, deadline)
-    if (hidden !== null) decorations.push(hidden)
+    const hiddenClosed = hiddenLine(state, closed)
+    if (hiddenClosed !== null) decorations.push(hiddenClosed)
   }
 
   return Decoration.set(decorations, true)
 }
 
-function buildHiddenDeadlineRanges(state: EditorState): DecorationSet {
+function buildHiddenPropertyRanges(state: EditorState): DecorationSet {
   const source = state.doc.toString()
   const open = state.field(deadlineEditor)
   const head = state.selection.main.head
@@ -494,16 +555,30 @@ function buildHiddenDeadlineRanges(state: EditorState): DecorationSet {
 
   for (const heading of outlineOf(state)) {
     const deadline = readNodeDeadline(source, heading)
-    if (deadline === null) continue
-
-    const editing = open !== null && open.headingFrom === heading.from
-    if (!editing) {
-      const value = deadlineValue(source, deadline)
-      if (parseDeadlineDate(value) === null) continue
-      if (head >= deadline.from && head <= deadline.textEnd) continue
+    if (deadline !== null) {
+      const editing = open !== null && open.headingFrom === heading.from
+      if (!editing) {
+        const value = deadlineValue(source, deadline)
+        if (parseDeadlineDate(value) === null) {
+          // Leave an unreadable line raw and visible.
+        } else if (head < deadline.from || head > deadline.textEnd) {
+          const hidden = hiddenLine(state, deadline)
+          if (hidden !== null) ranges.push(hidden)
+        }
+      } else {
+        const hidden = hiddenLine(state, deadline)
+        if (hidden !== null) ranges.push(hidden)
+      }
     }
 
-    const hidden = hiddenLine(state, deadline)
+    const closed = readNodeClosed(source, heading)
+    if (closed === null) continue
+
+    const value = source.slice(closed.valueFrom, closed.textEnd).trim()
+    if (parseDeadlineDate(value) === null) continue
+    if (head >= closed.from && head <= closed.textEnd) continue
+
+    const hidden = hiddenLine(state, closed)
     if (hidden !== null) ranges.push(hidden)
   }
 
@@ -518,13 +593,13 @@ function buildHiddenDeadlineRanges(state: EditorState): DecorationSet {
  */
 function taskDecorations(notice: Notice): Extension {
   const hiddenField = StateField.define<DecorationSet>({
-    create: (state) => buildHiddenDeadlineRanges(state),
+    create: (state) => buildHiddenPropertyRanges(state),
     update: (value, transaction) => {
       const changed =
         transaction.docChanged ||
         transaction.selection !== undefined ||
         transaction.effects.length > 0
-      return changed ? buildHiddenDeadlineRanges(transaction.state) : value
+      return changed ? buildHiddenPropertyRanges(transaction.state) : value
     }
   })
 

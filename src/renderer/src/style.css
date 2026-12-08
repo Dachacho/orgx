@@ -728,6 +728,22 @@ main {
   background: var(--danger-tint);
 }
 
+.closed-chip {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 6px;
+  border: 1px solid var(--hairline);
+  border-radius: 4px;
+  color: var(--ink-muted);
+  font-family: ui-monospace, 'SF Mono', 'JetBrains Mono', monospace;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+  vertical-align: 0.05em;
+  cursor: pointer;
+  user-select: none;
+}
+
 #editor .cm-deadline-invalid {
   color: var(--ink-muted);
   text-decoration: underline dotted var(--danger);
@@ -777,8 +793,7 @@ main {
   display: none;
 }
 
-.backlinks-header,
-.agenda-done-header {
+.backlinks-header {
   appearance: none;
   display: flex;
   align-items: center;
@@ -800,14 +815,12 @@ main {
   cursor: pointer;
 }
 
-.backlinks-header:hover,
-.agenda-done-header:hover {
+.backlinks-header:hover {
   background: var(--hover);
   color: var(--ink);
 }
 
-.backlinks-chevron,
-.agenda-done-chevron {
+.backlinks-chevron {
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -816,14 +829,12 @@ main {
   height: 12px;
 }
 
-.backlinks-chevron svg,
-.agenda-done-chevron svg {
+.backlinks-chevron svg {
   width: 12px;
   height: 12px;
 }
 
-.backlinks-count,
-.agenda-done-count {
+.backlinks-count {
   color: var(--ink-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -1178,32 +1189,66 @@ main {
   font-size: 14px;
 }
 
-#agenda-done-host[hidden] {
-  display: none;
-}
-
-/* Settled DONE drawer: the quiet BACKLINKS language at the Agenda's foot. */
-.agenda-done {
-  margin-top: 32px;
-  padding-top: 4px;
-  border-top: 1px solid var(--hairline);
-}
-
-.agenda-done-list {
+/* Two quiet tabs beside the Agenda title; `Close all` anchors the right edge. */
+.agenda-header {
   display: flex;
-  flex-direction: column;
-  max-height: 28vh;
-  padding-top: 2px;
-  overflow-y: auto;
+  align-items: baseline;
+  gap: 16px;
 }
 
-.agenda-done-list[hidden] {
+.agenda-header .agenda-title {
+  margin: 0 0 8px;
+}
+
+.agenda-tabs {
+  display: flex;
+  align-items: baseline;
+  gap: 2px;
+}
+
+.agenda-tab,
+.agenda-close-all {
+  appearance: none;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--ink-muted);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.35;
+  cursor: pointer;
+}
+
+.agenda-tab:hover,
+.agenda-close-all:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.agenda-tab[aria-selected='true'] {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.agenda-close-all {
+  margin-left: auto;
+  color: var(--ink-muted);
+  font-size: 12px;
+}
+
+.agenda-close-all[hidden] {
   display: none;
+}
+
+/* The Done tab: unclosed DONE Tasks, muted and still actionable. */
+.agenda-done-section {
+  margin-top: 24px;
 }
 
 .agenda-done-row {
   display: grid;
-  grid-template-columns: 4.5rem 9rem minmax(0, 1fr) minmax(0, 18ch);
+  grid-template-columns: 4.5rem 9rem minmax(0, 1fr) minmax(0, 18ch) auto;
   align-items: center;
   gap: 12px;
   min-height: 32px;
@@ -1220,16 +1265,30 @@ main {
   background: var(--hover);
 }
 
-.agenda-done-row:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
 .agenda-done-row .agenda-heading {
   color: var(--ink-muted);
   text-decoration: line-through;
   text-decoration-color: var(--ink-dim);
   text-decoration-thickness: 1px;
+}
+
+.agenda-close {
+  appearance: none;
+  flex: none;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--ink-muted);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.35;
+  cursor: pointer;
+}
+
+.agenda-close:hover {
+  background: var(--hover);
+  color: var(--ink);
 }
 
 /* Overlays: one shell for ⌘K and ⌘F. */
@@ -1304,9 +1363,20 @@ main {
   color: var(--ink-muted);
 }
 
+.overlay-badges {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin-right: 12px;
+}
+
+.overlay-badges[hidden] {
+  display: none;
+}
+
 .overlay-badge {
   flex: none;
-  margin-right: 12px;
   padding: 1px 6px;
   border-radius: 4px;
   background: var(--keycap-bg);
@@ -1319,8 +1389,14 @@ main {
   pointer-events: none;
 }
 
-.overlay-badge[hidden] {
-  display: none;
+.overlay-state-badge[data-state='TODO'] {
+  color: var(--todo);
+  background: var(--todo-tint);
+}
+
+.overlay-state-badge[data-state='DONE'] {
+  color: var(--done);
+  background: var(--done-tint);
 }
 
 .overlay-list {

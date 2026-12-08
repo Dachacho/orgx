@@ -106,6 +106,7 @@ describe('navigation payloads across IPC', () => {
       level: 2,
       state: 'TODO',
       deadline: '2026-12-01',
+      closed: null,
       line: 1,
       offset: 10,
       isDaily: false

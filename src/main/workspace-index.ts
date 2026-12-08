@@ -28,7 +28,7 @@ import {
 } from '../shared/links'
 import { outlineHeadings, parse, type Node as MarkdownNode, type NodeState } from '../shared/markdown'
 
-const CACHE_VERSION = 2
+const CACHE_VERSION = 3
 const SEARCH_LIMIT = 200
 const SNIPPET_LIMIT = 120
 
@@ -41,6 +41,8 @@ export interface IndexedNode {
   state: NodeState | null
   /** The raw `deadline::` value, still unparsed, or null. */
   deadline: string | null
+  /** The raw `closed::` value when present, or null. */
+  closed: string | null
   /** The `id::` value when present, so Links can reuse the Index. */
   id: string | null
   /** Every property directly under the heading, values trimmed. */
@@ -77,6 +79,7 @@ export interface SwitcherItem {
   level: number | null
   state: NodeState | null
   deadline: string | null
+  closed: string | null
   line: number
   offset: number
   isDaily: boolean
@@ -236,6 +239,7 @@ export function indexDocument(
           level: node.level,
           state: node.state,
           deadline: properties.deadline ?? null,
+          closed: properties.closed ?? null,
           id: properties.id ?? null,
           properties,
           line: lineAt(bodyText, heading.from),
@@ -448,6 +452,7 @@ export function createWorkspaceIndex(options: WorkspaceIndexOptions): WorkspaceI
         level: null,
         state: null,
         deadline: null,
+        closed: null,
         line: 0,
         offset: 0,
         isDaily: document.isDaily
@@ -462,6 +467,7 @@ export function createWorkspaceIndex(options: WorkspaceIndexOptions): WorkspaceI
           level: node.level,
           state: node.state,
           deadline: node.deadline,
+          closed: node.closed,
           line: node.line,
           offset: node.offset,
           isDaily: document.isDaily

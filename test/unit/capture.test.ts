@@ -6,9 +6,10 @@ import { appendCaptureNode, parseCapture } from '../../src/renderer/src/capture'
 const monday = new Date(2026, 11, 7, 10, 0)
 
 describe('parseCapture', () => {
-  it('extracts an explicit ISO date and strips it from the heading', () => {
+  it('extracts an explicit ISO date and promotes plain text to TODO', () => {
     expect(parseCapture('2026-12-20 book flights', monday)).toEqual({
       heading: 'book flights',
+      state: 'TODO',
       deadline: '2026-12-20',
       badge: 'Dec 20'
     })
@@ -17,16 +18,19 @@ describe('parseCapture', () => {
   it('extracts a month and day, with or without a suffix or period', () => {
     expect(parseCapture('Buy milk dec 11', monday)).toEqual({
       heading: 'Buy milk',
+      state: 'TODO',
       deadline: '2026-12-11',
       badge: 'Dec 11'
     })
     expect(parseCapture('December 1st order flowers', monday)).toEqual({
       heading: 'order flowers',
+      state: 'TODO',
       deadline: '2027-12-01',
       badge: 'Dec 1, 2027'
     })
     expect(parseCapture('dec. 11 renew domain', monday)).toEqual({
       heading: 'renew domain',
+      state: 'TODO',
       deadline: '2026-12-11',
       badge: 'Dec 11'
     })
@@ -35,37 +39,76 @@ describe('parseCapture', () => {
   it('extracts tomorrow and next weekday phrases', () => {
     expect(parseCapture('pay rent tomorrow', monday)).toEqual({
       heading: 'pay rent',
+      state: 'TODO',
       deadline: '2026-12-08',
       badge: 'Dec 8'
     })
     expect(parseCapture('ship next friday', monday)).toEqual({
       heading: 'ship',
+      state: 'TODO',
       deadline: '2026-12-11',
       badge: 'Dec 11'
     })
     expect(parseCapture('ship next fri', monday)).toEqual({
       heading: 'ship',
+      state: 'TODO',
       deadline: '2026-12-11',
       badge: 'Dec 11'
     })
   })
 
-  it('keeps a typed TODO and never invents one', () => {
+  it('preserves an explicit TODO or DONE, with or without a date', () => {
     expect(parseCapture('TODO buy milk dec 11', monday)).toEqual({
-      heading: 'TODO buy milk',
+      heading: 'buy milk',
+      state: 'TODO',
       deadline: '2026-12-11',
       badge: 'Dec 11'
     })
-    expect(parseCapture('buy milk', monday)).toEqual({
+    expect(parseCapture('DONE pay rent tomorrow', monday)).toEqual({
+      heading: 'pay rent',
+      state: 'DONE',
+      deadline: '2026-12-08',
+      badge: 'Dec 8'
+    })
+    expect(parseCapture('TODO buy milk', monday)).toEqual({
       heading: 'buy milk',
+      state: 'TODO',
       deadline: null,
       badge: null
+    })
+    expect(parseCapture('DONE buy milk', monday)).toEqual({
+      heading: 'buy milk',
+      state: 'DONE',
+      deadline: null,
+      badge: null
+    })
+    expect(parseCapture('buy milk', monday)).toEqual({
+      heading: 'buy milk',
+      state: null,
+      deadline: null,
+      badge: null
+    })
+  })
+
+  it('treats lowercase state-like words as ordinary titles', () => {
+    expect(parseCapture('todo buy milk', monday)).toEqual({
+      heading: 'todo buy milk',
+      state: null,
+      deadline: null,
+      badge: null
+    })
+    expect(parseCapture('done with the report tomorrow', monday)).toEqual({
+      heading: 'done with the report',
+      state: 'TODO',
+      deadline: '2026-12-08',
+      badge: 'Dec 8'
     })
   })
 
   it('cleans whitespace left behind by the extracted phrase', () => {
     expect(parseCapture('  buy   milk   dec 11  ', monday)).toEqual({
       heading: 'buy milk',
+      state: 'TODO',
       deadline: '2026-12-11',
       badge: 'Dec 11'
     })
@@ -76,6 +119,7 @@ describe('parseCapture', () => {
     for (const line of ['2026-02-30 ship', 'next funday party', 'dec', 'dec 99', 'dec 111']) {
       expect(parseCapture(line, monday), line).toEqual({
         heading: line,
+        state: null,
         deadline: null,
         badge: null
       })
@@ -85,16 +129,19 @@ describe('parseCapture', () => {
   it('respects word boundaries so substrings inside words are not extracted', () => {
     expect(parseCapture('Decemberists concert', monday)).toEqual({
       heading: 'Decemberists concert',
+      state: null,
       deadline: null,
       badge: null
     })
     expect(parseCapture('next fridayish drinks', monday)).toEqual({
       heading: 'next fridayish drinks',
+      state: null,
       deadline: null,
       badge: null
     })
     expect(parseCapture('renew the domain', monday)).toEqual({
       heading: 'renew the domain',
+      state: null,
       deadline: null,
       badge: null
     })
@@ -109,24 +156,39 @@ describe('parseCapture', () => {
     ]) {
       expect(parseCapture(line, monday), line).toEqual({
         heading: line,
+        state: null,
         deadline: null,
         badge: null
       })
     }
   })
 
-  it('returns null for whitespace or date-only input instead of an empty heading', () => {
+  it('returns null for whitespace, a bare state, or date-only input', () => {
     expect(parseCapture('', monday)).toBeNull()
     expect(parseCapture('   ', monday)).toBeNull()
     expect(parseCapture('tomorrow', monday)).toBeNull()
     expect(parseCapture('  dec 11  ', monday)).toBeNull()
+    expect(parseCapture('TODO', monday)).toBeNull()
+    expect(parseCapture('DONE', monday)).toBeNull()
+    expect(parseCapture('TODO tomorrow', monday)).toBeNull()
   })
 })
 
 describe('appendCaptureNode', () => {
-  it('starts an empty Daily Document with the heading and deadline', () => {
+  it('writes a TODO Node with its deadline when the line carries a date', () => {
     expect(appendCaptureNode('', 'Buy milk dec 11', monday)).toBe(
-      '# Buy milk\ndeadline:: 2026-12-11\n'
+      '# TODO Buy milk\ndeadline:: 2026-12-11\n'
+    )
+  })
+
+  it('keeps an explicit TODO / DONE and writes an undated Task or plain Node', () => {
+    expect(appendCaptureNode('', 'TODO buy milk', monday)).toBe('# TODO buy milk\n')
+    expect(appendCaptureNode('', 'DONE buy milk', monday)).toBe('# DONE buy milk\n')
+    expect(appendCaptureNode('', 'DONE pay rent tomorrow', monday)).toBe(
+      '# DONE pay rent\ndeadline:: 2026-12-08\n'
+    )
+    expect(appendCaptureNode('', 'book idea about outlines', monday)).toBe(
+      '# book idea about outlines\n'
     )
   })
 
@@ -141,7 +203,7 @@ describe('appendCaptureNode', () => {
 
   it('keeps CRLF line endings', () => {
     expect(appendCaptureNode('# A\r\n', 'Buy milk dec 11', monday)).toBe(
-      '# A\r\n\r\n# Buy milk\r\ndeadline:: 2026-12-11\r\n'
+      '# A\r\n\r\n# TODO Buy milk\r\ndeadline:: 2026-12-11\r\n'
     )
   })
 

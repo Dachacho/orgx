@@ -46,7 +46,7 @@ describe('Workspace Index', () => {
     const { workspace, cache } = box()
     writeFileSync(
       join(workspace, 'Work.md'),
-      '## TODO Renew the domain\nid:: 7f3c1e2a\ndeadline:: 2026-12-01\n\nPorkbun invoice\n### Child\nchild body\n',
+      '## DONE Renew the domain\nid:: 7f3c1e2a\ndeadline:: 2026-12-01\nclosed:: 2026-12-06\n\nPorkbun invoice\n### Child\nchild body\n',
       'utf8'
     )
 
@@ -64,8 +64,9 @@ describe('Workspace Index', () => {
       title: 'Renew the domain',
       headingPath: '',
       level: 2,
-      state: 'TODO',
+      state: 'DONE',
       deadline: '2026-12-01',
+      closed: '2026-12-06',
       id: '7f3c1e2a',
       line: 0,
       offset: 0
@@ -77,7 +78,7 @@ describe('Workspace Index', () => {
       level: 3,
       state: null,
       deadline: null,
-      line: 5
+      line: 6
     })
     expect(child?.body).toBe('child body\n')
   })

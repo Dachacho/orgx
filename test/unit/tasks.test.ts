@@ -99,6 +99,16 @@ describe('toggleState', () => {
     expect(todo).toBe('## TODO ')
     expect(toggle(todo)).toBe('## DONE ')
   })
+
+  it('removes closed:: in the same edit when reopening a DONE Task', () => {
+    const source = '## DONE Renew\nid:: 7f3c1e2a\nclosed:: 2026-12-08\nbody\n'
+    expect(toggle(source)).toBe('## TODO Renew\nid:: 7f3c1e2a\nbody\n')
+  })
+
+  it('removes a stale closed:: when marking a TODO Task DONE again', () => {
+    const source = '## TODO Renew\nclosed:: 2026-12-08\nbody\n'
+    expect(toggle(source)).toBe('## DONE Renew\nbody\n')
+  })
 })
 
 describe('setDeadline', () => {
@@ -325,6 +335,14 @@ describe('backspacePastProperties', () => {
   it('falls through for an unparseable deadline so raw text stays normally editable', () => {
     const source = '## TODO buy milk\ndeadline:: someday\n'
     expect(backspacePastProperties(source, source.length)).toBeNull()
+  })
+
+  it('treats a hidden closed:: line like a hidden deadline:: line', () => {
+    const source = '## DONE buy milk\nclosed:: 2026-12-08\n'
+    const result = backspacePastProperties(source, source.length)
+    expect(result).not.toBeNull()
+    expect(applyEdits(source, result!.changes)).toBe('## DONE buy milk\nclosed:: 2026-12-08')
+    expect(result!.selection).toBe('## DONE buy milk'.length)
   })
 })
 

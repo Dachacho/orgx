@@ -45,8 +45,12 @@ A **Node** carrying a **State**. Not a separate kind of thing, and not a record 
 _Avoid_: To-do, item, issue
 
 **Agenda**:
-A view listing the dated and undated **Tasks** across the **Workspace**, nearest first, each one a step from the list to the **Node** itself.
+A view listing the **Workspace**'s open and finished **Tasks**, with an `Open` view ordered nearest first and a `Done` view for unclosed `DONE` Tasks.
 _Avoid_: Planner, calendar, dashboard
+
+**Closed**:
+A `DONE` Task carrying `closed:: YYYY-MM-DD` in its **Property** block. It is settled: kept in plain Markdown for history, hidden from both Agenda views, and returned to `TODO` only by reopening it.
+_Avoid_: Archived, deleted, completed date
 
 **Reveal line**:
 The one dimmed line showing the actions available right now and their keys.

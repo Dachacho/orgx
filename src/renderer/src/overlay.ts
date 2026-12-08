@@ -44,11 +44,20 @@ export interface OverlayListConfig extends OverlayBase {
   empty?: (query: string) => string | null
 }
 
+/** A live badge inside the input bar, e.g. a capture State or parsed date. */
+export interface OverlayBadge {
+  text: string
+  /** A stable hook for styling and tests: `state`, `date`, … */
+  kind?: string
+  /** Marks a State badge so it can reuse the TODO / DONE colors. */
+  state?: 'TODO' | 'DONE'
+}
+
 /** One input line that submits its text; Enter's effect belongs to the caller. */
 export interface OverlaySubmitConfig extends OverlayBase {
   kind: 'submit'
-  /** A live badge inside the input bar, e.g. the parsed capture date. */
-  badge?: (query: string) => string | null
+  /** Live badges inside the input bar, in reading order. */
+  badges?: (query: string) => readonly OverlayBadge[]
   /** Resolves true when the overlay should close; false keeps the words for another try. */
   submit: (query: string) => boolean | Promise<boolean>
 }
@@ -60,7 +69,7 @@ let overlayId = 0
 export class OverlayHost {
   private root: HTMLElement | null = null
   private input: HTMLInputElement | null = null
-  private badge: HTMLElement | null = null
+  private badgeHost: HTMLElement | null = null
   private list: HTMLElement | null = null
   private emptyLine: HTMLElement | null = null
   private config: OverlayConfig | null = null
@@ -121,10 +130,10 @@ export class OverlayHost {
 
     inputBar.append(input)
 
-    const badge = document.createElement('span')
-    badge.className = 'overlay-badge'
-    badge.hidden = true
-    if (config.kind === 'submit' && config.badge !== undefined) inputBar.append(badge)
+    const badgeHost = document.createElement('span')
+    badgeHost.className = 'overlay-badges'
+    badgeHost.hidden = true
+    if (config.kind === 'submit' && config.badges !== undefined) inputBar.append(badgeHost)
 
     const list = document.createElement('ul')
     list.className = 'overlay-list'
@@ -141,12 +150,12 @@ export class OverlayHost {
 
     this.root = root
     this.input = input
-    this.badge = config.kind === 'submit' && config.badge !== undefined ? badge : null
+    this.badgeHost = config.kind === 'submit' && config.badges !== undefined ? badgeHost : null
     this.list = list
     this.emptyLine = empty
 
     input.addEventListener('input', () => {
-      this.renderBadge(input.value)
+      this.renderBadges(input.value)
       void this.render(input.value)
     })
 
@@ -186,6 +195,7 @@ export class OverlayHost {
     })
 
     input.focus()
+    this.renderBadges(input.value)
     void this.render(input.value)
   }
 
@@ -196,7 +206,7 @@ export class OverlayHost {
     this.root.remove()
     this.root = null
     this.input = null
-    this.badge = null
+    this.badgeHost = null
     this.list = null
     this.emptyLine = null
     this.config = null
@@ -246,15 +256,27 @@ export class OverlayHost {
     return null
   }
 
-  /** Render the optional live badge; an invalid or partial date shows none. */
-  private renderBadge(query: string): void {
-    const badge = this.badge
+  /** Render the optional live badges; an invalid or partial date shows none. */
+  private renderBadges(query: string): void {
+    const host = this.badgeHost
     const config = this.config
-    if (badge === null || config?.kind !== 'submit') return
+    if (host === null || config?.kind !== 'submit') return
 
-    const label = config.badge?.(query) ?? null
-    badge.textContent = label ?? ''
-    badge.hidden = label === null
+    const badges = (config.badges?.(query) ?? []).filter((badge) => badge.text !== '')
+    host.replaceChildren(
+      ...badges.map((entry) => {
+        const badge = document.createElement('span')
+        badge.className = 'overlay-badge'
+        if (entry.kind !== undefined) badge.dataset.kind = entry.kind
+        if (entry.state !== undefined) {
+          badge.dataset.state = entry.state
+          badge.classList.add('overlay-state-badge')
+        }
+        badge.textContent = entry.text
+        return badge
+      })
+    )
+    host.hidden = badges.length === 0
   }
 
   /** Enter for a submit overlay: the caller decides whether it closes. */

@@ -31,7 +31,8 @@ const bannerElement = element('#banner', HTMLDivElement)
 const docHeaderElement = element('#doc-header', HTMLDivElement)
 const agendaViewElement = element('#agenda-view', HTMLElement)
 const agendaSectionsElement = element('#agenda-sections', HTMLElement)
-const agendaDoneHostElement = element('#agenda-done-host', HTMLElement)
+const agendaTabsElement = element('#agenda-tabs', HTMLElement)
+const agendaCloseAllElement = element('#agenda-close-all', HTMLButtonElement)
 const rootElement = element('#app', HTMLDivElement)
 const sidebarElement = element('#sidebar', HTMLElement)
 const sidebarListElement = element('#sidebar-documents', HTMLElement)
@@ -97,11 +98,19 @@ async function start(): Promise<void> {
   })
   sidebar.initialize(prefs.sidebarCollapsed)
 
-  const agendaView = new AgendaView(agendaViewElement, agendaSectionsElement, agendaDoneHostElement, {
-    onJump: (row) => void navigator?.jumpToAgenda(row),
-    onToggle: (row) => void navigator?.toggleAgendaState(row),
-    onClose: () => void navigator?.closeAgenda()
-  })
+  const agendaView = new AgendaView(
+    agendaViewElement,
+    agendaSectionsElement,
+    agendaTabsElement,
+    agendaCloseAllElement,
+    {
+      onJump: (row) => void navigator?.jumpToAgenda(row),
+      onToggle: (row) => void navigator?.toggleAgendaState(row),
+      onCloseTask: (row) => void navigator?.closeDoneTask(row),
+      onCloseAll: () => void navigator?.closeAllDoneTasks(),
+      onClose: () => void navigator?.closeAgenda()
+    }
+  )
 
   /** The Agenda replaces the editor canvas; the Title, banner and Backlinks leave with it. */
   function renderAgenda(agenda: Agenda | null): void {

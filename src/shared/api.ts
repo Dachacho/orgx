@@ -69,6 +69,8 @@ export interface SwitcherRecord {
   level: number | null
   state: NodeStateValue | null
   deadline: string | null
+  /** The raw `closed::` value when the Task was explicitly closed, or null. */
+  closed: string | null
   line: number
   offset: number
   isDaily: boolean
@@ -309,6 +311,10 @@ export function parseSwitcherRecords(input: unknown): SwitcherRecord[] {
     if (deadline !== null && typeof deadline !== 'string') {
       throw new Error('switcher: deadline must be a string or null')
     }
+    const closed = entry.closed
+    if (closed !== undefined && closed !== null && typeof closed !== 'string') {
+      throw new Error('switcher: closed must be a string or null')
+    }
     const isDaily = entry.isDaily
     if (typeof isDaily !== 'boolean') throw new Error('switcher: isDaily must be a boolean')
 
@@ -320,6 +326,7 @@ export function parseSwitcherRecords(input: unknown): SwitcherRecord[] {
       level,
       state: optionalNodeState(entry.state, 'switcher'),
       deadline,
+      closed: closed ?? null,
       line: requireFinite(entry, 'line', 'switcher'),
       offset: requireFinite(entry, 'offset', 'switcher'),
       isDaily

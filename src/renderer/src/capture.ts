@@ -8,35 +8,54 @@
  */
 
 import { findDatePhrases, formatCalendarDayLabel } from './dates'
-import type { OverlayConfig } from './overlay'
+import type { OverlayBadge, OverlayConfig } from './overlay'
+
+export type CaptureState = 'TODO' | 'DONE' | null
 
 export interface CaptureParse {
-  /** The heading text with the date phrase removed. */
+  /** The heading text without an explicit State keyword or the date phrase. */
   heading: string
+  /** The explicit State, or TODO when a date turned plain text into a Task. */
+  state: CaptureState
   /** The canonical day, or null when the line carried no usable date. */
   deadline: string | null
-  /** The live badge text, e.g. `Dec 11`, or null when there is no date. */
+  /** The live date badge text, e.g. `Dec 11`, or null when there is no date. */
   badge: string | null
 }
 
+/** An explicit `TODO` / `DONE` at the start of the line, never a lowercase word. */
+const EXPLICIT_STATE = /^(TODO|DONE)(?:[ \t]+|$)/
+
 /**
  * Read a capture line. Returns null when nothing would be written: blank
- * whitespace, or a line that is only a date and so has no heading left.
+ * whitespace, a bare State keyword, or a line that is only a date and so has no
+ * heading left.
+ *
+ * A parseable date promotes plain text to a TODO Task, matching `⌘D`. An
+ * explicit `TODO`/`DONE` is preserved, with or without a date.
  */
 export function parseCapture(line: string, now: Date = new Date()): CaptureParse | null {
   const text = line.replace(/\s+/g, ' ').trim()
   if (text === '') return null
 
-  const phrase = findDatePhrases(text, now)[0]
-  if (phrase === undefined) return { heading: text, deadline: null, badge: null }
+  const explicit = EXPLICIT_STATE.exec(text)
+  const state: CaptureState = explicit === null ? null : (explicit[1] as 'TODO' | 'DONE')
+  const body = explicit === null ? text : text.slice(explicit[0].length).trim()
+  if (body === '') return null
 
-  const heading = `${text.slice(0, phrase.index)} ${text.slice(phrase.index + phrase.text.length)}`
+  const phrase = findDatePhrases(body, now)[0]
+  if (phrase === undefined) {
+    return { heading: body, state, deadline: null, badge: null }
+  }
+
+  const heading = `${body.slice(0, phrase.index)} ${body.slice(phrase.index + phrase.text.length)}`
     .replace(/[ \t]+/g, ' ')
     .trim()
   if (heading === '') return null
 
   return {
     heading,
+    state: state ?? 'TODO',
     deadline: phrase.iso,
     badge: formatCalendarDayLabel(phrase.iso, now)
   }
@@ -56,8 +75,9 @@ export function appendCaptureNode(
   if (parsed === null) return null
 
   const eol = documentText.includes('\r\n') ? '\r\n' : '\n'
+  const state = parsed.state === null ? '' : `${parsed.state} `
   const deadline = parsed.deadline === null ? '' : `${eol}deadline:: ${parsed.deadline}`
-  const node = `# ${parsed.heading}${deadline}${eol}`
+  const node = `# ${state}${parsed.heading}${deadline}${eol}`
 
   if (documentText === '') return node
 
@@ -77,14 +97,24 @@ export interface CaptureActions {
   submit: (line: string) => Promise<boolean>
 }
 
-/** The `⌘N` overlay: one input line, a live date badge, and nothing else. */
+/** The `⌘N` overlay: one input line, live State + date badges, nothing else. */
 export function createCaptureConfig(actions: CaptureActions): OverlayConfig {
   return {
     kind: 'submit',
     label: 'Quick capture',
     placeholder: 'Capture to today…',
     revealZone: 'capture',
-    badge: (query) => parseCapture(query)?.badge ?? null,
+    badges: (query) => {
+      const parsed = parseCapture(query)
+      if (parsed === null) return []
+
+      const badges: OverlayBadge[] = []
+      if (parsed.state !== null) {
+        badges.push({ text: parsed.state, kind: 'state', state: parsed.state })
+      }
+      if (parsed.badge !== null) badges.push({ text: parsed.badge, kind: 'date' })
+      return badges
+    },
     submit: actions.submit
   }
 }

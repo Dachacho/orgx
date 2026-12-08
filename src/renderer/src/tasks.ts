@@ -7,6 +7,16 @@
  */
 
 import { outlineHeadings, type OutlineHeading } from '../../shared/markdown'
+import {
+  defaultEnding,
+  endingAt,
+  propertyInsertion,
+  propertyLine,
+  readPropertyBlock,
+  removeProperty,
+  type PropertyBlock,
+  type PropertyLine
+} from '../../shared/properties'
 import { parseDeadlineDate } from './dates'
 import { nodeIndexAt, type StructuralEdit } from './structure'
 
@@ -22,90 +32,18 @@ export interface BodyEntry {
   selection: number
 }
 
-export interface PropertyLine {
-  key: string
-  /** Offset of the line's first character. */
-  from: number
-  /** Offset where the value starts, after `key::` and its spacing. */
-  valueFrom: number
-  /** Offset just before the line's terminator. */
-  textEnd: number
-  /** Offset just after the line's terminator. */
-  lineEnd: number
-  ending: string
-}
-
-interface PropertyBlock {
-  properties: readonly PropertyLine[]
-  /** Offset where the property lines start, just after the heading's newline. */
-  start: number
-  /** Offset after the last property line's terminator. */
-  end: number
-}
-
-const PROPERTY = /^( {0,3})([^:\s]+)::([ \t]*)(.*)$/
-
 function edit(changes: readonly StructuralEdit[]): TaskResult {
   return { kind: 'edit', changes }
 }
 
-function endingAt(source: string, index: number): string {
-  if (source.startsWith('\r\n', index)) return '\r\n'
-  if (source.startsWith('\n', index)) return '\n'
-  if (source.startsWith('\r', index)) return '\r'
-  return ''
-}
-
-function defaultEnding(source: string): string {
-  if (source.includes('\r\n')) return '\r\n'
-  if (source.includes('\r')) return '\r'
-  return '\n'
-}
-
-/** The heading line's own terminator, or the empty string at end of file. */
-function headingEnding(source: string, heading: OutlineHeading): string {
-  return endingAt(source, heading.lineEnd)
-}
-
-/**
- * The `key:: value` lines directly under a heading. The run stops at the first
- * line that is not a property, so body text is never mistaken for metadata.
- */
-function readPropertyBlock(source: string, heading: OutlineHeading): PropertyBlock {
-  const headingNewline = headingEnding(source, heading)
-  const start = heading.lineEnd + headingNewline.length
-  const properties: PropertyLine[] = []
-  let cursor = start
-
-  while (cursor < source.length) {
-    let textEnd = cursor
-    while (textEnd < source.length && source[textEnd] !== '\n' && source[textEnd] !== '\r') {
-      textEnd += 1
-    }
-
-    const text = source.slice(cursor, textEnd)
-    const match = PROPERTY.exec(text)
-    if (!match) break
-
-    const separator = match[3]!
-    const ending = endingAt(source, textEnd)
-    properties.push({
-      key: match[2]!,
-      from: cursor,
-      valueFrom: cursor + match[1]!.length + match[2]!.length + 2 + separator.length,
-      textEnd,
-      lineEnd: textEnd + ending.length,
-      ending
-    })
-    cursor = textEnd + ending.length
-  }
-
-  return { properties, start, end: cursor }
-}
-
 /** The deadline line belonging to a heading, if it has one. */
 export function readNodeDeadline(source: string, heading: OutlineHeading): PropertyLine | null {
-  return readPropertyBlock(source, heading).properties.find((line) => line.key === 'deadline') ?? null
+  return propertyLine(source, heading, 'deadline')
+}
+
+/** The explicit close line belonging to a heading, if it has one. */
+export function readNodeClosed(source: string, heading: OutlineHeading): PropertyLine | null {
+  return propertyLine(source, heading, 'closed')
 }
 
 function headingAt(source: string, position: number): OutlineHeading | null {
@@ -132,14 +70,22 @@ export function toggleState(source: string, position: number): TaskResult {
   const heading = headingAt(source, position)
   if (heading === null) return null
 
+  const changes: StructuralEdit[] = []
   if (heading.state === null) {
-    return edit([todoInsertion(heading)])
+    changes.push(todoInsertion(heading))
+  } else {
+    if (heading.stateFrom === null || heading.stateTo === null) return null
+    const next = heading.state === 'TODO' ? 'DONE' : 'TODO'
+    changes.push({ from: heading.stateFrom, to: heading.stateTo, insert: next })
   }
 
-  if (heading.stateFrom === null || heading.stateTo === null) return null
+  // A State toggle is also a lifecycle move: reopening a closed DONE Task
+  // removes `closed::` in the same undo step, and marking a stale closed Task
+  // DONE again starts it unclosed so it lands in the Agenda's Done tab.
+  const closed = removeProperty(source, heading, 'closed')
+  if (closed !== null) changes.push(closed)
 
-  const next = heading.state === 'TODO' ? 'DONE' : 'TODO'
-  return edit([{ from: heading.stateFrom, to: heading.stateTo, insert: next }])
+  return edit(changes)
 }
 
 function insertion(
@@ -148,24 +94,7 @@ function insertion(
   block: PropertyBlock,
   text: string
 ): StructuralEdit {
-  const headingNewline = headingEnding(source, heading)
-  const last = block.properties[block.properties.length - 1]
-  const ending = last?.ending || headingNewline
-
-  if (block.properties.length === 0 && headingNewline === '') {
-    return { from: heading.lineEnd, to: heading.lineEnd, insert: `${defaultEnding(source)}${text}` }
-  }
-
-  if (block.end === source.length) {
-    const fileEnding = last?.ending ?? headingNewline
-    if (fileEnding === '') {
-      return { from: block.end, to: block.end, insert: `${defaultEnding(source)}${text}` }
-    }
-    // Keep a file that ended with a newline ending with one.
-    return { from: block.end, to: block.end, insert: `${text}${fileEnding}` }
-  }
-
-  return { from: block.end, to: block.end, insert: `${text}${ending || defaultEnding(source)}` }
+  return propertyInsertion(source, heading, block, text)
 }
 
 /**
@@ -242,8 +171,9 @@ export function enterPastProperties(source: string, position: number): BodyEntry
 
 /**
  * Backspace at column 0 of the line directly after a hidden parseable
- * `deadline::` line: remove an empty body line (or stop before merging text
- * into `deadline::`) and place the caret cleanly at the end of the heading.
+ * `deadline::` or `closed::` line: remove an empty body line (or stop before
+ * merging text into the property) and place the caret cleanly at the end of
+ * the heading.
  */
 export function backspacePastProperties(source: string, position: number): BodyEntry | null {
   const heading = headingAt(source, position)
@@ -252,7 +182,7 @@ export function backspacePastProperties(source: string, position: number): BodyE
   const block = readPropertyBlock(source, heading)
   const last = block.properties[block.properties.length - 1]
   if (last === undefined || position !== block.end || last.ending === '') return null
-  if (last.key !== 'deadline') return null
+  if (last.key !== 'deadline' && last.key !== 'closed') return null
   if (parseDeadlineDate(source.slice(last.valueFrom, last.textEnd).trim()) === null) return null
 
   let textEnd = position

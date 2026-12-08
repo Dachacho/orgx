@@ -85,14 +85,29 @@
             hidden
           >
             <div class="agenda-column">
-              <h1 class="agenda-title">Agenda</h1>
+              <div class="agenda-header">
+                <h1 class="agenda-title">Agenda</h1>
+                <div
+                  id="agenda-tabs"
+                  class="agenda-tabs"
+                  role="tablist"
+                  aria-label="Agenda views"
+                ></div>
+                <button
+                  id="agenda-close-all"
+                  class="agenda-close-all"
+                  type="button"
+                  hidden
+                >
+                  Close all
+                </button>
+              </div>
               <div
                 id="agenda-sections"
                 class="agenda-sections"
                 role="listbox"
                 aria-label="Agenda rows"
               ></div>
-              <div id="agenda-done-host" hidden></div>
             </div>
           </section>
           <div id="editor" data-reveal-zone="outline"></div>

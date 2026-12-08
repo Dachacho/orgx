@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildAgenda,
+  closeAgendaTask,
   parseAgendaDay,
   toggleAgendaRowState,
   toggleTaskDone,
@@ -19,6 +20,7 @@ function node(overrides: Partial<AgendaSourceNode> = {}): AgendaSourceNode {
     headingPath: '',
     state: 'TODO',
     deadline: null,
+    closed: null,
     line: 0,
     offset: 0,
     ...overrides
@@ -45,7 +47,7 @@ describe('buildAgenda', () => {
       'OVERDUE',
       'TODAY',
       'NEXT 7 DAYS',
-      'UNDATED TODO'
+      'UNDATED'
     ])
     expect(agenda.rows.map((row) => row.title)).toEqual([
       'Overdue',
@@ -57,7 +59,7 @@ describe('buildAgenda', () => {
 
   it('hides empty sections and leaves Needs fix absent when nothing is broken', () => {
     expect(sectionKeys([node({ deadline: '2026-12-07' })])).toEqual(['TODAY'])
-    expect(sectionKeys([node()])).toEqual(['UNDATED TODO'])
+    expect(sectionKeys([node()])).toEqual(['UNDATED'])
     expect(sectionKeys([])).toEqual([])
   })
 
@@ -134,17 +136,47 @@ describe('buildAgenda', () => {
     expect(agenda.rows.map((row) => row.title)).toEqual(['Something to do'])
   })
 
-  it('keeps the next seven days and drops anything further out', () => {
+  it('keeps the next seven days and moves anything further out into LATER', () => {
     const agenda = buildAgenda(
       [
         node({ title: 'Tomorrow', deadline: '2026-12-08' }),
         node({ title: 'Day seven', deadline: '2026-12-14', offset: 10 }),
-        node({ title: 'Day eight', deadline: '2026-12-15', offset: 20 })
+        node({ title: 'Day eight', deadline: '2026-12-15', offset: 20 }),
+        node({ title: 'Much later', deadline: '2027-01-20', offset: 30 })
       ],
       monday
     )
 
-    expect(agenda.rows.map((row) => row.title)).toEqual(['Tomorrow', 'Day seven'])
+    expect(agenda.sections.map((section) => section.label)).toEqual([
+      'NEXT 7 DAYS',
+      'LATER'
+    ])
+    const later = agenda.sections.find((section) => section.key === 'later')
+    expect(later?.rows.map((row) => row.title)).toEqual(['Day eight', 'Much later'])
+  })
+
+  it('hides explicitly closed DONE Tasks from both views but still counts them', () => {
+    const agenda = buildAgenda(
+      [
+        node({ state: 'DONE', title: 'Unclosed', offset: 0 }),
+        node({ state: 'DONE', title: 'Settled', closed: '2026-12-06', offset: 10 }),
+        node({ state: 'TODO', title: 'Open', offset: 20 })
+      ],
+      monday
+    )
+
+    expect(agenda.rows.map((row) => row.title)).toEqual(['Open'])
+    expect(agenda.done.map((row) => row.title)).toEqual(['Unclosed'])
+    expect(agenda.taskCount).toBe(3)
+  })
+
+  it('counts every Task, including closed ones, so an empty Open view can tell why', () => {
+    expect(buildAgenda([], monday).taskCount).toBe(0)
+    expect(buildAgenda([node({ state: null, title: 'Note' })], monday).taskCount).toBe(0)
+    expect(
+      buildAgenda([node({ state: 'DONE', title: 'Settled', closed: '2026-12-06' })], monday)
+        .taskCount
+    ).toBe(1)
   })
 
   it('sorts overdue nearest first and the horizon ascending', () => {
@@ -298,5 +330,59 @@ describe('toggleAgendaRowState', () => {
 
   it('does nothing when the Node is missing', () => {
     expect(toggleAgendaRowState('## TODO Gone\n', 999)).toBeNull()
+  })
+
+  it('removes closed:: when reopening a closed DONE Task or restarting a stale one', () => {
+    const closed = '## DONE Renew\ndeadline:: 2026-12-01\nclosed:: 2026-12-06\nbody\n'
+    expect(toggleAgendaRowState(closed, 0)).toBe(
+      '## TODO Renew\ndeadline:: 2026-12-01\nbody\n'
+    )
+
+    const stale = '## TODO Renew\nclosed:: 2026-12-06\nbody\n'
+    expect(toggleAgendaRowState(stale, 0)).toBe('## DONE Renew\nbody\n')
+  })
+})
+
+describe('closeAgendaTask', () => {
+  it('joins closed:: to the end of the property block and preserves every other byte', () => {
+    const source = '## DONE Renew\r\nid:: 7f3c\r\ndeadline:: 2026-12-01\r\nbody\r\n'
+    expect(closeAgendaTask(source, 0, '2026-12-08')).toBe(
+      '## DONE Renew\r\nid:: 7f3c\r\ndeadline:: 2026-12-01\r\nclosed:: 2026-12-08\r\nbody\r\n'
+    )
+  })
+
+  it('writes directly under the heading when there is no property block', () => {
+    expect(closeAgendaTask('## DONE Renew\nbody\n', 0, '2026-12-08')).toBe(
+      '## DONE Renew\nclosed:: 2026-12-08\nbody\n'
+    )
+  })
+
+  it('updates an existing closed:: value in place', () => {
+    const source = '## DONE Renew\nclosed:: 2026-12-06\nbody\n'
+    expect(closeAgendaTask(source, 0, '2026-12-08')).toBe(
+      '## DONE Renew\nclosed:: 2026-12-08\nbody\n'
+    )
+  })
+
+  it('handles end of file with and without a trailing newline', () => {
+    expect(closeAgendaTask('## DONE Renew\n', 0, '2026-12-08')).toBe(
+      '## DONE Renew\nclosed:: 2026-12-08\n'
+    )
+    expect(closeAgendaTask('## DONE Renew', 0, '2026-12-08')).toBe(
+      '## DONE Renew\nclosed:: 2026-12-08'
+    )
+  })
+
+  it('refuses a Node that is missing or not DONE', () => {
+    expect(closeAgendaTask('## TODO Renew\n', 0, '2026-12-08')).toBeNull()
+    expect(closeAgendaTask('## DONE Renew\n', 999, '2026-12-08')).toBeNull()
+  })
+
+  it('finds the heading that contains the offset', () => {
+    const source = '# Parent\n## DONE Child\nbody\n'
+    const offset = source.indexOf('## DONE')
+    expect(closeAgendaTask(source, offset + 3, '2026-12-08')).toBe(
+      '# Parent\n## DONE Child\nclosed:: 2026-12-08\nbody\n'
+    )
   })
 })

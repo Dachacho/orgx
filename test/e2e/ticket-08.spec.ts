@@ -75,14 +75,18 @@ async function openAgenda(window: Page): Promise<void> {
   await expect(window.locator('.agenda-title')).toHaveText('Agenda')
 }
 
-/** Expand the quiet DONE drawer and return it. */
-async function expandDone(window: Page): Promise<Locator> {
-  const drawer = window.locator('.agenda-done')
-  await expect(drawer).toBeVisible()
-  const list = drawer.locator('.agenda-done-list')
-  if (await list.isHidden()) await drawer.locator('.agenda-done-header').click()
-  await expect(list).toBeVisible()
-  return drawer
+function openTab(window: Page): Locator {
+  return window.locator('.agenda-tab[data-tab="open"]')
+}
+
+function doneTab(window: Page): Locator {
+  return window.locator('.agenda-tab[data-tab="done"]')
+}
+
+async function showDone(window: Page): Promise<Locator> {
+  await doneTab(window).click()
+  await expect(doneTab(window)).toHaveAttribute('aria-selected', 'true')
+  return window.locator('.agenda-done-section')
 }
 
 async function selectedHeading(window: Page): Promise<string> {
@@ -109,7 +113,7 @@ async function openDocument(window: Page, title: string): Promise<void> {
   await expect(window.locator('#doc-title')).toHaveText(title)
 }
 
-test('Ctrl/Cmd+Shift+A opens the Agenda with fixed sections, settled DONE drawer and broken deadlines', async ({ box }) => {
+test('Ctrl/Cmd+Shift+A opens Open/Done tabs with LATER, UNDATED and broken deadlines', async ({ box }) => {
   const { app, window } = await start(box)
 
   await openAgenda(window)
@@ -121,12 +125,18 @@ test('Ctrl/Cmd+Shift+A opens the Agenda with fixed sections, settled DONE drawer
   if (await sidebar.isHidden()) await window.keyboard.press(`${mod}+\\`)
   await expect(sidebar.locator('[data-nav="agenda"]')).toHaveClass(/sidebar-row-active/)
 
+  // Open is the default tab. Done carries the unclosed count and Close all.
+  await expect(openTab(window)).toHaveAttribute('aria-selected', 'true')
+  await expect(doneTab(window)).toHaveText('Done 2')
+  await expect(window.locator('#agenda-close-all')).toBeVisible()
+
   const labels = await window.locator('.agenda-section-header').allTextContents()
   expect(labels).toEqual([
     'OVERDUE',
     'TODAY',
     'NEXT 7 DAYS',
-    'UNDATED TODO',
+    'LATER',
+    'UNDATED',
     'NEEDS FIX'
   ])
 
@@ -140,25 +150,14 @@ test('Ctrl/Cmd+Shift+A opens the Agenda with fixed sections, settled DONE drawer
   await expect(todaySection).toContainText('Due today')
   await expect(window.locator('.agenda-row').filter({ hasText: 'Finished' })).toHaveCount(0)
 
-  // DONE Tasks settle into a quiet, collapsed drawer with a tabular count.
-  const drawer = window.locator('.agenda-done')
-  await expect(drawer).toBeVisible()
-  await expect(drawer.locator('.agenda-done-label')).toHaveText('DONE')
-  await expect(drawer.locator('.agenda-done-count')).toHaveText('2')
-  await expect(drawer.locator('.agenda-done-list')).toBeHidden()
+  // Beyond the horizon stays visible in LATER rather than disappearing.
+  const laterSection = window.locator('.agenda-section[data-section="later"]')
+  await expect(laterSection).toContainText('Too far')
 
-  await drawer.locator('.agenda-done-header').click()
-  await expect(drawer.locator('.agenda-done-list')).toBeVisible()
-  const finished = window.locator('.agenda-done-row').filter({ hasText: 'Finished' })
-  await expect(finished).toBeVisible()
-  await expect(finished.locator('.state-badge[data-state="DONE"]')).toBeVisible()
-  await expect(finished).toContainText('Work')
-
-  // NEXT 7 DAYS includes a dated Node with no State, and nothing past day seven.
+  // NEXT 7 DAYS includes a dated Node with no State.
   const nextSection = window.locator('.agenda-section[data-section="next7"]')
   await expect(nextSection).toContainText('Next week')
   await expect(nextSection).toContainText('Stateless dated')
-  await expect(window.locator('.agenda-row').filter({ hasText: 'Too far' })).toHaveCount(0)
 
   // Undated Nodes appear only when they are TODO.
   const undated = window.locator('.agenda-section[data-section="undated"]')
@@ -170,6 +169,19 @@ test('Ctrl/Cmd+Shift+A opens the Agenda with fixed sections, settled DONE drawer
   await expect(needsFix).toContainText('Broken deadline')
   await expect(needsFix).toContainText('someday')
   await expect(needsFix.locator('.agenda-deadline-invalid')).toHaveText('someday')
+
+  // The Done tab lists only unclosed DONE Tasks, muted with a strike.
+  const done = await showDone(window)
+  const finished = done.locator('.agenda-done-row').filter({ hasText: 'Finished' })
+  await expect(finished).toBeVisible()
+  await expect(finished).toContainText('Work')
+  await expect(done).toContainText('Settled other')
+  await expect(finished.locator('.state-badge[data-state="DONE"]')).toBeVisible()
+  expect(
+    await finished
+      .locator('.agenda-heading')
+      .evaluate((element) => getComputedStyle(element).textDecorationLine)
+  ).toContain('line-through')
 
   // Esc returns to the Daily Document the Agenda was opened over.
   await window.keyboard.press('Escape')
@@ -192,7 +204,14 @@ test('the sidebar entry opens the Agenda and an empty Workspace shows one calm l
     new RegExp(`^No dated Tasks\\. Capture one with (⌘N|Ctrl\\+N)\\.$`)
   )
   await expect(window.locator('.agenda-section')).toHaveCount(0)
-  await expect(window.locator('.agenda-done')).toHaveCount(0)
+  await expect(openTab(window)).toHaveAttribute('aria-selected', 'true')
+  await expect(doneTab(window)).toHaveText('Done 0')
+  await expect(window.locator('#agenda-close-all')).toBeHidden()
+
+  await showDone(window)
+  await expect(window.locator('.agenda-empty')).toHaveText(
+    'No finished Tasks waiting to be closed.'
+  )
 
   await app.close()
 })
@@ -238,6 +257,27 @@ test('Up/Down, Home/End and Enter move, jump to the exact Node, and Esc walks ba
   await app.close()
 })
 
+test('arrow keys and numbers switch between the Open and Done tabs', async ({ box }) => {
+  const { app, window } = await start(box)
+
+  await openAgenda(window)
+  await expect(openTab(window)).toHaveAttribute('aria-selected', 'true')
+
+  await window.keyboard.press('ArrowRight')
+  await expect(doneTab(window)).toHaveAttribute('aria-selected', 'true')
+  await expect(window.locator('.agenda-done-row')).toHaveCount(2)
+
+  await window.keyboard.press('ArrowLeft')
+  await expect(openTab(window)).toHaveAttribute('aria-selected', 'true')
+
+  await window.keyboard.press('2')
+  await expect(doneTab(window)).toHaveAttribute('aria-selected', 'true')
+  await window.keyboard.press('1')
+  await expect(openTab(window)).toHaveAttribute('aria-selected', 'true')
+
+  await app.close()
+})
+
 test('clicking a row jumps, and the Back button returns to the Agenda', async ({ box }) => {
   const { app, window } = await start(box)
 
@@ -270,6 +310,7 @@ test('clicking a State badge marks the Task DONE on disk and keeps the editor in
   const expected = before.replace('# TODO Due today', '# DONE Due today')
   await expect.poll(() => readFileSync(workPath, 'utf8'), FAST_POLL).toBe(expected)
   await expect(window.locator('.agenda-row').filter({ hasText: 'Due today' })).toHaveCount(0)
+  await expect(doneTab(window)).toHaveText('Done 3')
 
   // Returning to the loaded Document shows the new State and saves normally;
   // there is no false external-edit conflict.
@@ -305,47 +346,7 @@ test('clicking the state slot on a stateless dated Node in Agenda promotes it to
   await app.close()
 })
 
-test('the DONE drawer expands, shows settled rows, jumps to the Node and Esc returns', async ({ box }) => {
-  const { app, window } = await start(box)
-
-  await openAgenda(window)
-  const drawer = window.locator('.agenda-done')
-  await expect(drawer).toBeVisible()
-  await expect(drawer.locator('.agenda-done-list')).toBeHidden()
-  // The DONE drawer sits outside the active listbox so ARIA roles stay valid.
-  expect(await window.locator('#agenda-sections .agenda-done').count()).toBe(0)
-  await expect(drawer.locator('.agenda-done-header')).toHaveAttribute(
-    'aria-controls',
-    'agenda-done-list'
-  )
-
-  await expandDone(window)
-  const row = window.locator('.agenda-done-row').filter({ hasText: 'Finished' })
-  await expect(row).toBeVisible()
-  await expect(row.locator('.state-badge[data-state="DONE"]')).toBeVisible()
-
-  const decoration = await row
-    .locator('.agenda-heading')
-    .evaluate((element) => getComputedStyle(element).textDecorationLine)
-  expect(decoration).toContain('line-through')
-
-  // Keyboard Enter on a focused settled row jumps cleanly.
-  await row.focus()
-  await window.keyboard.press('Enter')
-  await expect(window.locator('#agenda-view')).toBeHidden()
-  await expect(window.locator('#doc-title')).toHaveText('Work')
-  await expect.poll(() => caretLine(window)).toContain('Finished')
-
-  // Back from a jumped settled Task returns to the Agenda.
-  await window.keyboard.press('Escape')
-  await expect(window.locator('#agenda-view')).toBeVisible()
-  // A fresh Agenda open collapses the drawer again.
-  await expect(window.locator('.agenda-done-list')).toBeHidden()
-
-  await app.close()
-})
-
-test('clicking DONE in the settled drawer reopens the Task to TODO on disk without a false conflict', async ({ box }) => {
+test('the Done tab jumps, and clicking DONE reopens the Task to TODO in place', async ({ box }) => {
   const { app, window } = await start(box)
 
   await openDocument(window, 'Work')
@@ -353,41 +354,79 @@ test('clicking DONE in the settled drawer reopens the Task to TODO on disk witho
   const before = readFileSync(workPath, 'utf8')
 
   await openAgenda(window)
-  await expandDone(window)
-  const row = window.locator('.agenda-done-row').filter({ hasText: 'Finished' })
-  await row.locator('.state-badge[data-state="DONE"]').click()
+  const done = await showDone(window)
+  const row = done.locator('.agenda-done-row').filter({ hasText: 'Finished' })
+
+  // Clicking the row jumps to the Node.
+  await row.locator('.agenda-heading').click()
+  await expect(window.locator('#agenda-view')).toBeHidden()
+  await expect(window.locator('#doc-title')).toHaveText('Work')
+  await expect.poll(() => caretLine(window)).toContain('Finished')
+
+  // Back from a jumped finished Task returns to the Agenda (Open is default).
+  await window.keyboard.press('Escape')
+  await expect(window.locator('#agenda-view')).toBeVisible()
+  await expect(openTab(window)).toHaveAttribute('aria-selected', 'true')
+
+  // Reopen it; the file changes and it moves back into Open.
+  await showDone(window)
+  await window
+    .locator('.agenda-done-row')
+    .filter({ hasText: 'Finished' })
+    .locator('.state-badge[data-state="DONE"]')
+    .click()
 
   const expected = before.replace('# DONE Finished', '# TODO Finished')
   await expect.poll(() => readFileSync(workPath, 'utf8'), FAST_POLL).toBe(expected)
+  await expect(doneTab(window)).toHaveText('Done 1')
 
-  // The drawer stays expanded across the in-place refresh and keeps the other
-  // settled Task; the reopened Task moves back into an active section.
-  const drawer = window.locator('.agenda-done')
-  await expect(drawer).toBeVisible()
-  await expect(drawer.locator('.agenda-done-list')).toBeVisible()
-  await expect(drawer.locator('.agenda-done-count')).toHaveText('1')
-
+  await openTab(window).click()
   const active = window.locator('.agenda-row').filter({ hasText: 'Finished' })
   await expect(active).toBeVisible()
   await expect(active.locator('.state-badge[data-state="TODO"]')).toBeVisible()
 
-  // Returning to the loaded Document shows TODO and saves normally: no false
-  // external-edit conflict from the atomic Agenda write.
   await window.keyboard.press('Escape')
   await expect(window.locator('#doc-title')).toHaveText('Work')
   await expect(window.locator('#editor')).toContainText('TODO Finished')
 
-  await window.locator('#editor .cm-content').click()
-  await window.keyboard.press(`${mod}+ArrowDown`)
-  await window.keyboard.type('\nstill writable after reopen')
-  await expect.poll(() => readFileSync(workPath, 'utf8'), FAST_POLL).toContain('still writable after reopen')
-  await expect(window.locator('#reveal .reveal-save[data-state="error"]')).toHaveCount(0)
-  await expect(window.locator('#banner')).toBeHidden()
+  await app.close()
+})
+
+test('Close writes closed:: with the local date, and Close all settles every finished Task', async ({ box }) => {
+  const { app, window } = await start(box)
+  const workPath = join(box.workspace, 'Work.md')
+  const otherPath = join(box.workspace, 'Other.md')
+  const today = isoDay(0)
+
+  await openAgenda(window)
+  await showDone(window)
+
+  await window
+    .locator('.agenda-done-row')
+    .filter({ hasText: 'Finished' })
+    .locator('.agenda-close')
+    .click()
+
+  await expect.poll(() => readFileSync(workPath, 'utf8'), FAST_POLL).toContain(
+    `closed:: ${today}`
+  )
+  await expect(doneTab(window)).toHaveText('Done 1')
+  await expect(window.locator('.agenda-done-row').filter({ hasText: 'Finished' })).toHaveCount(0)
+
+  await window.locator('#agenda-close-all').click()
+  await expect.poll(() => readFileSync(otherPath, 'utf8'), FAST_POLL).toContain(
+    `closed:: ${today}`
+  )
+  await expect(doneTab(window)).toHaveText('Done 0')
+  await expect(window.locator('#agenda-close-all')).toBeHidden()
+  await expect(window.locator('.agenda-empty')).toHaveText(
+    'No finished Tasks waiting to be closed.'
+  )
 
   await app.close()
 })
 
-test('when every Task is settled, a calm empty-open line sits above the DONE drawer', async ({ box }) => {
+test('when every Task is finished, Open shows a calm line and Done carries the work', async ({ box }) => {
   writeFileSync(
     join(box.workspace, 'Only.md'),
     `# DONE Finished\ndeadline:: ${isoDay(0)}\n`,
@@ -397,18 +436,18 @@ test('when every Task is settled, a calm empty-open line sits above the DONE dra
 
   await openAgenda(window)
   await expect(window.locator('.agenda-section')).toHaveCount(0)
-  await expect(window.locator('.agenda-empty')).toHaveText('No open Tasks.')
-  await expect(window.locator('.agenda-done')).toBeVisible()
-  await expect(window.locator('.agenda-done-count')).toHaveText('1')
-  await expect(window.locator('.agenda-done-list')).toBeHidden()
+  await expect(window.locator('.agenda-empty')).toHaveText(
+    new RegExp(`^No open Tasks\\. Capture one with (⌘N|Ctrl\\+N)\\.$`)
+  )
+  await expect(doneTab(window)).toHaveText('Done 1')
 
-  await expandDone(window)
-  await expect(window.locator('.agenda-done-row').filter({ hasText: 'Finished' })).toBeVisible()
+  const done = await showDone(window)
+  await expect(done.locator('.agenda-done-row').filter({ hasText: 'Finished' })).toBeVisible()
 
   await app.close()
 })
 
-test('reopening a DONE Task dated beyond 7 days explains why it left the active Agenda', async ({ box }) => {
+test('reopening a DONE Task dated beyond 7 days puts it back in LATER', async ({ box }) => {
   writeFileSync(
     join(box.workspace, 'Future.md'),
     `# DONE Distant milestone\ndeadline:: ${isoDay(20)}\n`,
@@ -417,8 +456,8 @@ test('reopening a DONE Task dated beyond 7 days explains why it left the active 
   const { app, window } = await open(box)
 
   await openAgenda(window)
-  await expandDone(window)
-  await window
+  const done = await showDone(window)
+  await done
     .locator('.agenda-done-row')
     .filter({ hasText: 'Distant milestone' })
     .locator('.state-badge[data-state="DONE"]')
@@ -427,7 +466,11 @@ test('reopening a DONE Task dated beyond 7 days explains why it left the active 
   await expect
     .poll(() => readFileSync(join(box.workspace, 'Future.md'), 'utf8'), FAST_POLL)
     .toContain('# TODO Distant milestone')
-  await expect(window.locator('#reveal')).toContainText(/due beyond the next 7 days/i)
+  await expect(doneTab(window)).toHaveText('Done 0')
+
+  await openTab(window).click()
+  const later = window.locator('.agenda-section[data-section="later"]')
+  await expect(later).toContainText('Distant milestone')
 
   await app.close()
 })

@@ -84,23 +84,26 @@ test('⌘N captures one line from the editor, creates today and shows the live d
   await window.keyboard.press('Tab')
   await expect(window.locator('.overlay-input')).toBeFocused()
 
-  // No badge for a partial or impossible date; one for a parseable phrase.
+  // No badge for a partial or impossible date; both live badges for a real one.
   const input = window.locator('.overlay-input')
   await input.fill('book flights dec 99')
-  await expect(window.locator('.overlay-badge')).toBeHidden()
+  await expect(window.locator('.overlay-badge[data-kind="date"]')).toBeHidden()
+  await expect(window.locator('.overlay-badge[data-kind="state"]')).toBeHidden()
   await input.fill('book flights dec 11')
-  const badge = window.locator('.overlay-badge')
-  await expect(badge).toBeVisible()
-  await expect(badge).toHaveText(/^Dec 11(, \d{4})?$/)
+  const dateBadge = window.locator('.overlay-badge[data-kind="date"]')
+  await expect(dateBadge).toBeVisible()
+  await expect(dateBadge).toHaveText(/^Dec 11(, \d{4})?$/)
+  await expect(window.locator('.overlay-badge[data-kind="state"]')).toHaveText('TODO')
 
   await input.fill('book flights 2030-05-09')
-  await expect(badge).toHaveText('May 9, 2030')
+  await expect(dateBadge).toHaveText('May 9, 2030')
 
   await window.keyboard.press('Enter')
   await expect(window.locator('.overlay')).toHaveCount(0)
 
-  // The date phrase left the heading and became a `deadline::` property.
-  const expected = '# book flights\ndeadline:: 2030-05-09\n'
+  // The date phrase left the heading and became a `deadline::` property, and
+  // the captured Node is a TODO Task exactly as `⌘D` would have made it.
+  const expected = '# TODO book flights\ndeadline:: 2030-05-09\n'
   await expect.poll(() => todayText(box), FAST_POLL).toBe(expected)
   await expect(window.locator('#editor .cm-content')).toBeFocused()
   await expect(window.locator('#reveal')).toHaveAttribute('data-reveal-context', 'outline')
@@ -169,7 +172,7 @@ test('⌘N from the switcher and search submits with Enter and restores the edit
   await expect(window.locator('.overlay')).toHaveCount(0)
   await expect
     .poll(() => todayText(box), FAST_POLL)
-    .toContain('# From switcher\ndeadline:: 2030-04-05\n')
+    .toContain('# TODO From switcher\ndeadline:: 2030-04-05\n')
   await expect(window.locator('#editor .cm-content')).toBeFocused()
 
   // Search: the same path from ⌘F.
@@ -179,7 +182,7 @@ test('⌘N from the switcher and search submits with Enter and restores the edit
   await window.locator('.overlay-input').fill('From search 2030-05-06')
   await window.keyboard.press('Enter')
   await expect(window.locator('.overlay')).toHaveCount(0)
-  await expect.poll(() => todayText(box), FAST_POLL).toContain('# From search\ndeadline:: 2030-05-06\n')
+  await expect.poll(() => todayText(box), FAST_POLL).toContain('# TODO From search\ndeadline:: 2030-05-06\n')
   await expect(window.locator('#editor .cm-content')).toBeFocused()
 
   await app.close()
@@ -201,7 +204,7 @@ test('⌘N from a dynamic sidebar row returns focus to that row after the list r
   await window.keyboard.press('Enter')
   await expect
     .poll(() => todayText(box), FAST_POLL)
-    .toContain('# From a sidebar row\ndeadline:: 2030-06-07\n')
+    .toContain('# TODO From a sidebar row\ndeadline:: 2030-06-07\n')
 
   // The sidebar rebuilt its list during the write; focus follows the same
   // Document row, not the detached button that held it before.
@@ -249,7 +252,7 @@ test.describe('unsaved open-buffer capture timing', () => {
 
     await expect
       .poll(() => todayText(box), FAST_POLL)
-      .toContain('# Folded capture\ndeadline:: 2030-07-08\n')
+      .toContain('# TODO Folded capture\ndeadline:: 2030-07-08\n')
     await expect(window.locator('#banner')).toBeHidden()
     await expect(window.locator('#editor .cm-content')).toBeFocused()
     await expect.poll(() => selectedText(window)).toBe(selectionBefore)
@@ -258,7 +261,7 @@ test.describe('unsaved open-buffer capture timing', () => {
     // The append did not enter undo history, so ⌘Z still undoes the typed edit.
     await window.keyboard.press(`${mod}+z`)
     await expect.poll(async () => (await editorText(window)).includes('UNSAVED')).toBe(false)
-    await expect.poll(() => todayText(box), FAST_POLL).toContain('# Folded capture')
+    await expect.poll(() => todayText(box), FAST_POLL).toContain('# TODO Folded capture')
 
     // Scrolling back to the fold proves the subtree stayed collapsed.
     await window.locator('#editor .cm-scroller').evaluate((element) => {
@@ -353,13 +356,13 @@ test.describe('unsaved today-buffer capture timing', () => {
 
     await openCapture(window)
     await window.locator('.overlay-input').fill('Captured while open 2030-01-02')
-    await expect(window.locator('.overlay-badge')).toHaveText('Jan 2, 2030')
+    await expect(window.locator('.overlay-badge[data-kind="date"]')).toHaveText('Jan 2, 2030')
     await window.keyboard.press('Enter')
 
     // The same live buffer was saved with the capture, unsaved words included.
     await expect
       .poll(() => todayText(box), FAST_POLL)
-      .toContain('# Captured while open\ndeadline:: 2030-01-02\n')
+      .toContain('# TODO Captured while open\ndeadline:: 2030-01-02\n')
     await expect.poll(() => todayText(box), FAST_POLL).toContain('UNSAVED')
 
     // No false external-edit conflict: the save controller adopted the write.
@@ -420,7 +423,7 @@ test('⌘N from the Agenda refreshes the list and returns focus and scroll', asy
 
   await openCapture(window)
   await window.locator('.overlay-input').fill(`TODO Captured from agenda ${isoDay(2)}`)
-  await expect(window.locator('.overlay-badge')).toBeVisible()
+  await expect(window.locator('.overlay-badge[data-kind="date"]')).toBeVisible()
   await window.keyboard.press('Enter')
 
   // The Agenda stays open, gains the new Task, and keeps its exact focus and scroll.

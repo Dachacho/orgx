@@ -11,6 +11,13 @@
  */
 
 import { outlineHeadings } from './markdown'
+import {
+  applyTextEdits,
+  headingAtOffset,
+  removeProperty,
+  setProperty,
+  type TextEdit
+} from './properties'
 
 export type AgendaState = 'TODO' | 'DONE' | null
 
@@ -26,13 +33,21 @@ export interface AgendaSourceNode {
   state: AgendaState
   /** The raw `deadline::` value, still unparsed, or null. */
   deadline: string | null
+  /** The raw `closed::` value when the Task was explicitly closed, or null. */
+  closed: string | null
   /** Zero-based line of the heading. */
   line: number
   /** Character offset of the heading line's first character. */
   offset: number
 }
 
-export type AgendaSectionKey = 'overdue' | 'today' | 'next7' | 'undated' | 'needsFix'
+export type AgendaSectionKey =
+  | 'overdue'
+  | 'today'
+  | 'next7'
+  | 'later'
+  | 'undated'
+  | 'needsFix'
 
 /** One row of the Agenda, already reduced to what the view renders. */
 export interface AgendaRow {
@@ -45,6 +60,8 @@ export interface AgendaRow {
   state: AgendaState
   /** The raw `deadline::` value, or null. */
   deadline: string | null
+  /** The raw `closed::` value when the Task was explicitly closed, or null. */
+  closed: string | null
   /** Canonical day when the deadline parsed, otherwise null. */
   iso: string | null
   /** `Dec 1` / `Dec 1, 2027`, or the raw value in the Needs fix section. */
@@ -68,14 +85,21 @@ export interface Agenda {
   sections: AgendaSection[]
   /** Every active row in render order, for keyboard movement. */
   rows: AgendaRow[]
-  /** Settled `DONE` Tasks, quiet and out of the active navigation. */
+  /** Every unclosed `DONE` Task, waiting for an explicit close. */
   done: AgendaRow[]
+  /**
+   * Every Node carrying a State, including explicitly closed Tasks that are
+   * hidden from both views. The empty Open view uses this to tell "nothing to
+   * do" apart from "nothing written yet".
+   */
+  taskCount: number
 }
 
 const SECTION_ORDER: readonly AgendaSectionKey[] = [
   'overdue',
   'today',
   'next7',
+  'later',
   'undated',
   'needsFix'
 ]
@@ -84,7 +108,8 @@ const SECTION_LABELS: Record<AgendaSectionKey, string> = {
   overdue: 'OVERDUE',
   today: 'TODAY',
   next7: 'NEXT 7 DAYS',
-  undated: 'UNDATED TODO',
+  later: 'LATER',
+  undated: 'UNDATED',
   needsFix: 'NEEDS FIX'
 }
 
@@ -184,6 +209,7 @@ function sourceRow(
       title: node.title,
       state: node.state,
       deadline: null,
+      closed: node.closed,
       iso: null,
       dateLabel: '',
       daysFromToday: null,
@@ -204,6 +230,7 @@ function sourceRow(
       title: node.title,
       state: node.state,
       deadline: node.deadline,
+      closed: node.closed,
       iso: null,
       dateLabel: node.deadline.trim(),
       daysFromToday: null,
@@ -221,6 +248,7 @@ function sourceRow(
     title: node.title,
     state: node.state,
     deadline: node.deadline,
+    closed: node.closed,
     iso: isoOf(parsed),
     dateLabel: dateLabelOf(parsed, today),
     daysFromToday,
@@ -247,7 +275,7 @@ function sortRows(key: AgendaSectionKey, rows: AgendaRow[]): AgendaRow[] {
       return days !== 0 ? days : byPlace(left, right)
     }
 
-    if (key === 'today' || key === 'next7') {
+    if (key === 'today' || key === 'next7' || key === 'later') {
       const days = (left.daysFromToday ?? 0) - (right.daysFromToday ?? 0)
       return days !== 0 ? days : byPlace(left, right)
     }
@@ -288,16 +316,25 @@ export function buildAgenda(
     overdue: [],
     today: [],
     next7: [],
+    later: [],
     undated: [],
     needsFix: []
   }
   const done: AgendaRow[] = []
+  let taskCount = 0
 
   for (const node of nodes) {
+    if (node.state === null) {
+      // A stateless dated Node is not a Task, but it still belongs in Open.
+    } else {
+      taskCount += 1
+    }
+
     const row = sourceRow(node, today)
 
     if (node.state === 'DONE') {
-      done.push(row)
+      // An explicitly closed DONE Task is settled and leaves the Agenda whole.
+      if (node.closed === null) done.push(row)
       continue
     }
 
@@ -315,8 +352,7 @@ export function buildAgenda(
     if (days < 0) buckets.overdue.push(row)
     else if (days === 0) buckets.today.push(row)
     else if (days <= AGENDA_HORIZON_DAYS) buckets.next7.push(row)
-    // A dated Node further out than the horizon is deliberately absent: the
-    // Agenda is a near-horizon list, not a calendar.
+    else buckets.later.push(row)
   }
 
   const sections = SECTION_ORDER.map((key) => ({
@@ -328,7 +364,8 @@ export function buildAgenda(
   return {
     sections,
     rows: sections.flatMap((section) => section.rows),
-    done: sortDoneRows(done)
+    done: sortDoneRows(done),
+    taskCount
   }
 }
 
@@ -368,20 +405,45 @@ export function toggleTaskDone(source: string, offset: number): string | null {
  */
 export function toggleAgendaRowState(source: string, offset: number): string | null {
   const headings = outlineHeadings(source)
-  const heading =
-    headings.find((candidate) => candidate.from === offset) ??
-    headings.find((candidate) => offset >= candidate.from && offset <= candidate.lineEnd)
+  const heading = headingAtOffset(headings, offset)
+  if (heading === null) return null
 
-  if (heading === undefined) return null
+  const edits: TextEdit[] = []
 
   if (heading.state === 'TODO' || heading.state === 'DONE') {
     if (heading.stateFrom === null || heading.stateTo === null) return null
     const next = heading.state === 'TODO' ? 'DONE' : 'TODO'
-    return source.slice(0, heading.stateFrom) + next + source.slice(heading.stateTo)
+    edits.push({ from: heading.stateFrom, to: heading.stateTo, insert: next })
+  } else {
+    const needsLeadingSpace = heading.titleFrom === heading.hashEnd
+    const needsTrailingSpace = heading.titleFrom < heading.lineEnd || !needsLeadingSpace
+    const insert = `${needsLeadingSpace ? ' ' : ''}TODO${needsTrailingSpace ? ' ' : ''}`
+    edits.push({ from: heading.titleFrom, to: heading.titleFrom, insert })
   }
 
-  const needsLeadingSpace = heading.titleFrom === heading.hashEnd
-  const needsTrailingSpace = heading.titleFrom < heading.lineEnd || !needsLeadingSpace
-  const insert = `${needsLeadingSpace ? ' ' : ''}TODO${needsTrailingSpace ? ' ' : ''}`
-  return source.slice(0, heading.titleFrom) + insert + source.slice(heading.titleFrom)
+  // Reopening a closed Task, or starting a stale one over, drops `closed::` in
+  // the same atomic write.
+  const closed = removeProperty(source, heading, 'closed')
+  if (closed !== null) edits.push(closed)
+
+  return applyTextEdits(source, edits)
+}
+
+/**
+ * Write `closed:: YYYY-MM-DD` to a DONE Task's property block. Only that
+ * property line changes (or is added), so the heading, its body and every
+ * other byte survive. Returns null when the Node is missing or not DONE.
+ */
+export function closeAgendaTask(
+  source: string,
+  offset: number,
+  isoDate: string
+): string | null {
+  const headings = outlineHeadings(source)
+  const heading = headingAtOffset(headings, offset)
+  if (heading === null || heading.state !== 'DONE') return null
+
+  const edits = setProperty(source, heading, 'closed', isoDate)
+  if (edits.length === 0) return source
+  return applyTextEdits(source, edits)
 }
