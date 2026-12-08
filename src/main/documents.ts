@@ -6,7 +6,7 @@
  * existing Document, so an accidental collision can never lose words.
  */
 
-import { existsSync, renameSync } from 'node:fs'
+import { existsSync, readdirSync, renameSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import type { CreateDocumentResult, RenameDocumentResult } from '../shared/api'
 import {
@@ -30,6 +30,43 @@ import {
 /** `<stem>.md` at the Workspace root. */
 function pathFor(workspace: string, stem: string): string {
   return assertInsideWorkspace(workspace, join(workspace, `${stem}.md`))
+}
+
+/**
+ * The filename the filesystem actually stores. APFS answers `existsSync` for
+ * `plan.md` or an NFC spelling while the entry is `Plan.md` or NFD; identity
+ * must follow the entry on disk or the sidebar highlight, backlinks, recents
+ * and undo keys each key off a different path.
+ */
+function canonicalPath(workspace: string, candidate: string): string {
+  const name = basename(candidate)
+  let entries: string[]
+  try {
+    entries = readdirSync(workspace)
+  } catch {
+    return candidate
+  }
+
+  if (entries.includes(name)) return join(workspace, name)
+
+  const folded = name.normalize('NFC').toLowerCase()
+  const match = entries.find((entry) => entry.normalize('NFC').toLowerCase() === folded)
+  return match === undefined ? candidate : join(workspace, match)
+}
+
+/**
+ * Whether two paths name the same file. `existsSync` alone cannot tell a
+ * case-only rename apart from overwriting a distinct Document on a
+ * case-sensitive volume; the inode can.
+ */
+function sameFile(left: string, right: string): boolean {
+  try {
+    const a = statSync(left)
+    const b = statSync(right)
+    return a.dev === b.dev && a.ino === b.ino
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -66,11 +103,12 @@ export function createDocument(
 
   const exactPath = pathFor(workspace, requestedStem)
   if (existsSync(exactPath) && text === '') {
-    const existing = readDocumentSnapshot(exactPath)
+    const documentPath = canonicalPath(workspace, exactPath)
+    const existing = readDocumentSnapshot(documentPath)
     return {
       kind: 'existing',
-      documentPath: exactPath,
-      title: resolveDocumentTitle(exactPath, existing.text),
+      documentPath,
+      title: resolveDocumentTitle(documentPath, existing.text),
       stamp: stampOfSnapshot(existing)
     }
   }
@@ -114,7 +152,7 @@ export function renameDocument(
   if (stem === '') return { kind: 'refused', reason: 'invalid' }
 
   const target = pathFor(workspace, stem)
-  if (target !== current && existsSync(target) && target.toLowerCase() !== current.toLowerCase()) {
+  if (target !== current && existsSync(target) && !sameFile(current, target)) {
     return { kind: 'refused', reason: 'collision' }
   }
 
@@ -131,14 +169,16 @@ export function renameDocument(
     }
   }
 
+  const renamedPath = canonicalPath(workspace, target)
+
   if (nextRaw !== existing.text) {
-    writeDocumentAtomically(target, nextRaw)
+    writeDocumentAtomically(renamedPath, nextRaw)
   }
 
   return {
     kind: 'renamed',
-    documentPath: target,
-    title: titleProp ?? titleFromFilename(basename(target)),
-    stamp: stampOfSnapshot(readDocumentSnapshot(target))
+    documentPath: renamedPath,
+    title: titleProp ?? titleFromFilename(basename(renamedPath)),
+    stamp: stampOfSnapshot(readDocumentSnapshot(renamedPath))
   }
 }
