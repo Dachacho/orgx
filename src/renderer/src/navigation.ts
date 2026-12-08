@@ -37,6 +37,7 @@ import {
   titleFromFilename
 } from '../../shared/filename'
 import { createLinkResolver, type LinkTarget } from '../../shared/links'
+import { outlineHeadings } from '../../shared/markdown'
 import { AGENDA_ENTRY, createBackStack, type BackEntry } from './back-stack'
 import type { BacklinksPanel } from './backlinks'
 import type { SaveBanner } from './banner'
@@ -70,7 +71,11 @@ export interface NavigatorOptions {
 export interface Navigator {
   /** Adopt the Document the editor was created with. */
   initial(bootstrap: BootstrapState): Promise<void>
-  navigate: (documentPath: string, position?: EditorPosition) => Promise<void>
+  navigate: (
+    documentPath: string,
+    position?: EditorPosition,
+    node?: LiveHeadingHint
+  ) => Promise<void>
   openItem: (item: SwitcherRecord) => Promise<void>
   openResult: (result: SearchRecord) => Promise<void>
   openToday: () => Promise<void>
@@ -124,6 +129,100 @@ interface CurrentDocument {
   draft: boolean
 }
 
+/**
+ * A Node remembered by the Index. Its heading path is the stable identity: the
+ * line and offset drift as soon as unsaved edits move text above the target.
+ */
+export interface LiveHeadingHint {
+  /** Ancestors and the heading itself, joined with ` › `. */
+  headingPath: string
+  /** The line the Index recorded, used only to choose between duplicates. */
+  line?: number
+}
+
+/** The full heading path the Index gives a Node: ancestors, then itself. */
+function headingPathWith(ancestors: string, title: string): string {
+  return ancestors === '' ? title : `${ancestors} › ${title}`
+}
+
+function lineAtOffset(text: string, offset: number): number {
+  let line = 0
+  for (let index = 0; index < offset && index < text.length; index += 1) {
+    if (text[index] === '\n') line += 1
+  }
+  return line
+}
+
+/**
+ * Find a Node's heading in the live buffer, returning the offset of its first
+ * character. Same-Document jumps arrive with Index offsets that predate any
+ * unsaved edits above the target; the heading path survives those edits, so it
+ * is what a jump resolves against.
+ */
+export function resolveLiveHeadingOffset(
+  text: string,
+  hint: LiveHeadingHint
+): number | null {
+  const wanted = hint.headingPath.trim()
+  if (wanted === '') return null
+
+  const stack: { title: string; level: number }[] = []
+  let best: { offset: number; distance: number } | null = null
+
+  for (const heading of outlineHeadings(text)) {
+    while (stack.length > 0 && stack[stack.length - 1]!.level >= heading.level) stack.pop()
+    const path = [...stack.map((entry) => entry.title), heading.title].join(' › ')
+    stack.push({ title: heading.title, level: heading.level })
+
+    if (path !== wanted) continue
+
+    const distance =
+      hint.line === undefined ? 0 : Math.abs(lineAtOffset(text, heading.from) - hint.line)
+    if (best === null || distance < best.distance) {
+      best = { offset: heading.from, distance }
+    }
+  }
+
+  return best?.offset ?? null
+}
+
+/**
+ * The Agenda rides the back stack with one optional return entry. Only the
+ * opening that pushed that entry may pop it: re-entering the Agenda through
+ * Back must leave the entries beneath it alone when the reader later leaves.
+ */
+export interface AgendaReturnTracker {
+  /** The Agenda opened; `pushed` says whether it added a return entry. */
+  opened(pushed: boolean): void
+  /** The Agenda was re-entered through Back, so it pushed nothing this time. */
+  reentered(): void
+  /** The Agenda closed through Back, consuming its return entry. */
+  closed(): void
+  /** Pop the return entry only when this opening put it there. */
+  leave(pop: () => void): boolean
+}
+
+export function createAgendaReturnTracker(): AgendaReturnTracker {
+  let pushed = false
+  return {
+    opened(didPush) {
+      pushed = didPush
+    },
+    reentered() {
+      pushed = false
+    },
+    closed() {
+      pushed = false
+    },
+    leave(pop) {
+      const shouldPop = pushed
+      pushed = false
+      if (shouldPop) pop()
+      return shouldPop
+    }
+  }
+}
+
 function stampOf(snapshot: DocumentSnapshot): DocumentStamp {
   return { exists: snapshot.exists, mtimeMs: snapshot.mtimeMs, hash: snapshot.hash }
 }
@@ -157,6 +256,7 @@ function refusalMessage(reason: string): string {
 export function createNavigator(options: NavigatorOptions): Navigator {
   const { api, editor, reveal, banner, title, sidebar, backlinks } = options
   const backStack = createBackStack()
+  const agendaReturn = createAgendaReturnTracker()
 
   let prefs: UiPrefs = {
     sidebarCollapsed: options.initialPrefs.sidebarCollapsed,
@@ -270,7 +370,7 @@ export function createNavigator(options: NavigatorOptions): Navigator {
           current = currentDocumentFrom(current.documentPath, split.title)
         }
         applyingReload = true
-        editor.replaceDoc(split.body)
+        editor.resetDoc(split.body)
         applyingReload = false
         syncChrome()
       },
@@ -386,7 +486,10 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     if (!agendaOpen) return
     agendaOpen = false
     options.onAgenda(null)
-    backStack.pop()
+    // Only the opening that pushed a return entry may pop it. An Agenda
+    // re-entered through Back sits above someone else's entry, which a plain
+    // pop here would silently discard.
+    agendaReturn.leave(() => backStack.pop())
     syncChrome()
   }
 
@@ -416,6 +519,9 @@ export function createNavigator(options: NavigatorOptions): Navigator {
   }
 
   async function adoptSavedCopy(savedPath: string): Promise<void> {
+    // The old instance's debounce timer would otherwise fire later and write
+    // the copy's snapshot over the original Document's undo file.
+    undo?.cancel()
     current = currentDocumentFrom(savedPath, current.titleProperty)
     undo = createUndoPersistence(api, savedPath, editor.snapshot)
     recordRecent(savedPath)
@@ -454,7 +560,8 @@ export function createNavigator(options: NavigatorOptions): Navigator {
   async function navigateTo(
     documentPath: string,
     position: EditorPosition | undefined,
-    pushCurrent: boolean
+    pushCurrent: boolean,
+    node?: LiveHeadingHint
   ): Promise<void> {
     await title.settle()
 
@@ -466,11 +573,25 @@ export function createNavigator(options: NavigatorOptions): Navigator {
 
     if (current.documentPath === documentPath) {
       if (position !== undefined) {
+        let target = position
+        if (save?.isDirty() === true) {
+          // The Index's offsets were taken from bytes that unsaved edits have
+          // since moved. Resolve a Node against the live buffer; otherwise
+          // flush first so the disk the offsets came from is at least current.
+          const liveOffset =
+            node === undefined ? null : resolveLiveHeadingOffset(editor.text(), node)
+          if (liveOffset !== null) {
+            target = { caret: liveOffset }
+          } else if (!(await flushCurrent())) {
+            return
+          }
+        }
+
         if (pushCurrent) {
           const previous = captureForCurrent()
           if (previous !== null) backStack.push(previous)
         }
-        editor.goTo(position)
+        editor.goTo(target)
         options.onBackAvailability(backStack.canGoBack())
       }
       editor.focus()
@@ -498,7 +619,11 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     editor.focus()
   }
 
-  async function navigate(documentPath: string, position?: EditorPosition): Promise<void> {
+  async function navigate(
+    documentPath: string,
+    position?: EditorPosition,
+    node?: LiveHeadingHint
+  ): Promise<void> {
     if (switching) return
     await title.settle()
     if (switching) return
@@ -506,7 +631,7 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     leaveAgendaView()
     switching = true
     try {
-      await navigateTo(documentPath, position, true)
+      await navigateTo(documentPath, position, true, node)
     } finally {
       switching = false
     }
@@ -517,23 +642,26 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     await title.settle()
     if (switching) return
 
-    if (current.draft) {
-      const committed = await commitDraft('')
-      if (!committed) return
-    }
-
-    if (!(await flushCurrent())) return
-
-    if (agendaOpen) {
-      options.onAgenda(await loadAgenda())
-      return
-    }
-
+    // Hold the switch across the flush and the transition: another navigation
+    // must not interleave between the guard above and the Agenda becoming open.
     switching = true
     try {
+      if (current.draft) {
+        const committed = await commitDraft('')
+        if (!committed) return
+      }
+
+      if (!(await flushCurrent())) return
+
+      if (agendaOpen) {
+        options.onAgenda(await loadAgenda())
+        return
+      }
+
       const previous = captureForCurrent()
       if (previous !== null) backStack.push(previous)
 
+      agendaReturn.opened(previous !== null)
       agendaOpen = true
       await refreshDocuments()
       const agenda = await loadAgenda()
@@ -555,6 +683,7 @@ export function createNavigator(options: NavigatorOptions): Navigator {
       options.onAgenda(null)
 
       const entry = backStack.pop()
+      agendaReturn.closed()
       options.onBackAvailability(backStack.canGoBack())
 
       if (entry !== undefined && entry.agenda !== true) {
@@ -588,7 +717,12 @@ export function createNavigator(options: NavigatorOptions): Navigator {
       backStack.push(AGENDA_ENTRY)
       syncChrome()
 
-      await navigateTo(row.documentPath, { offset: row.offset, line: row.line }, false)
+      await navigateTo(
+        row.documentPath,
+        { offset: row.offset, line: row.line },
+        false,
+        { headingPath: headingPathWith(row.headingPath, row.title), line: row.line }
+      )
     } finally {
       switching = false
     }
@@ -744,10 +878,15 @@ export function createNavigator(options: NavigatorOptions): Navigator {
   }
 
   async function openItem(item: SwitcherRecord): Promise<void> {
-    await navigate(
-      item.documentPath,
-      item.kind === 'node' ? { offset: item.offset, line: item.line } : undefined
-    )
+    if (item.kind !== 'node') {
+      await navigate(item.documentPath)
+      return
+    }
+
+    await navigate(item.documentPath, { offset: item.offset, line: item.line }, {
+      headingPath: headingPathWith(item.headingPath, item.title),
+      line: item.line
+    })
   }
 
   async function openResult(result: SearchRecord): Promise<void> {
@@ -874,7 +1013,11 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     switch (resolution.kind) {
       case 'resolved': {
         const record = resolution.target
-        await navigate(record.documentPath, { offset: record.offset, line: record.line })
+        const node =
+          record.kind === 'node'
+            ? { headingPath: headingPathWith(record.headingPath, record.title), line: record.line }
+            : undefined
+        await navigate(record.documentPath, { offset: record.offset, line: record.line }, node)
         return
       }
 
@@ -915,15 +1058,23 @@ export function createNavigator(options: NavigatorOptions): Navigator {
   }
 
   async function openToday(): Promise<void> {
+    if (switching) return
+    await title.settle()
+    if (switching) return
+
     const day = formatCalendarDay(new Date())
-    leaveAgendaView()
     if (!current.draft && current.isDaily && current.title === day) {
+      leaveAgendaView()
       syncChrome()
       editor.focus()
       return
     }
 
     await refreshDocuments()
+    // Another switch may have begun while the Index answered; do not leave the
+    // Agenda or replace the buffer under it.
+    if (switching) return
+
     const existing = documents.find((document) => document.isDaily && document.title === day)
 
     if (existing !== undefined) {
@@ -1007,7 +1158,17 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     if (!(await flushCurrent())) return 'refused'
 
     const oldPath = current.documentPath
-    const result = await api.renameDocument(oldPath, titleText)
+    let result: Awaited<ReturnType<OrgxApi['renameDocument']>>
+    try {
+      result = await api.renameDocument(oldPath, titleText)
+    } catch (error) {
+      // The rename failed before the Title was committed: keep the old Title
+      // and tell the reader, never leave the header lying about the filename.
+      const message = `Could not rename that Document — ${reasonOf(error)}`
+      title.setError(message)
+      reveal.flash(message)
+      return 'refused'
+    }
 
     if (result.kind === 'refused') {
       const message = refusalMessage(result.reason)
@@ -1045,15 +1206,18 @@ export function createNavigator(options: NavigatorOptions): Navigator {
       return
     }
 
-    if (!current.draft && !(await flushCurrent())) return
-
-    const entry = backStack.pop()
-    options.onBackAvailability(backStack.canGoBack())
-    if (entry === undefined) return
-
+    // The flush is part of the switch: setting the flag afterwards would let
+    // another navigation start while this one is mid-flight and pop twice.
     switching = true
     try {
+      if (!current.draft && !(await flushCurrent())) return
+
+      const entry = backStack.pop()
+      options.onBackAvailability(backStack.canGoBack())
+      if (entry === undefined) return
+
       if (entry.agenda === true) {
+        agendaReturn.reentered()
         agendaOpen = true
         const agenda = await loadAgenda()
         await refreshDocuments()
