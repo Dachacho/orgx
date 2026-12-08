@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createConfigStore, formatDay, resolveDailyDocument } from '../../src/main/workspace'
@@ -116,4 +124,47 @@ describe('createConfigStore', () => {
       welcomedWorkspaces: ['/tmp/old']
     })
   })
+
+  it('commits a write through a sibling temp file, leaving no temp behind', () => {
+    const store = createConfigStore(configFile())
+
+    store.write('/tmp/notes')
+
+    // Exactly the config file, not `config.json.tmp` beside it.
+    expect(readdirSync(join(root, 'app-config'))).toEqual(['config.json'])
+    expect(JSON.parse(readFileSync(configFile(), 'utf8'))).toEqual({ workspacePath: '/tmp/notes' })
+  })
+
+  it('an overwrite swaps in the new value, still with no temp file', () => {
+    const store = createConfigStore(configFile())
+    store.write('/tmp/first')
+
+    store.write('/tmp/second')
+
+    expect(store.read()).toBe('/tmp/second')
+    expect(readdirSync(join(root, 'app-config'))).toEqual(['config.json'])
+  })
+
+  // A read-only parent refuses the temp write; the old config must survive
+  // intact rather than being truncated in place. Root ignores the mode bits.
+  it.skipIf(process.getuid?.() === 0)(
+    'a failed write throws and leaves the previous config valid',
+    () => {
+      const store = createConfigStore(configFile())
+      store.write('/tmp/old')
+      const directory = join(root, 'app-config')
+      chmodSync(directory, 0o555)
+
+      try {
+        expect(() => store.write('/tmp/new')).toThrow()
+        expect(store.read()).toBe('/tmp/old')
+        expect(JSON.parse(readFileSync(configFile(), 'utf8'))).toEqual({
+          workspacePath: '/tmp/old'
+        })
+        expect(readdirSync(directory)).toEqual(['config.json'])
+      } finally {
+        chmodSync(directory, 0o755)
+      }
+    }
+  )
 })

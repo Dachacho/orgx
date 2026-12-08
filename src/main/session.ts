@@ -1,5 +1,5 @@
 import { app, dialog } from 'electron'
-import { appendFileSync, existsSync } from 'node:fs'
+import { accessSync, appendFileSync, constants, existsSync, statSync } from 'node:fs'
 import type { ConfigStore } from './workspace'
 import { resolveDailyDocument } from './workspace'
 
@@ -22,11 +22,26 @@ const testHooks = !app.isPackaged
 export const MISSING_WORKSPACE_NOTICE =
   "We can't find your workspace folder. It may have been moved or deleted. Choose it again."
 
+/**
+ * A remembered path is only warm when it is still a folder this user can open.
+ * A regular file or an unreadable folder would make bootstrap() throw, leaving
+ * a fatal notice with no way back to the picker.
+ */
+function isUsableWorkspace(stored: string): boolean {
+  try {
+    if (!statSync(stored).isDirectory()) return false
+    accessSync(stored, constants.R_OK | constants.X_OK)
+    return true
+  } catch {
+    return false
+  }
+}
+
 export function inspectStoredWorkspace(configStore: ConfigStore): StoredWorkspace {
   const stored = configStore.read()
   if (stored === null) return { kind: 'cold' }
 
-  if (!existsSync(stored)) {
+  if (!isUsableWorkspace(stored)) {
     configStore.clear()
     return { kind: 'missing', notice: MISSING_WORKSPACE_NOTICE }
   }

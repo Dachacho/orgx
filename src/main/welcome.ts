@@ -7,7 +7,7 @@
  * Workspace copied to another machine carries only the user's Documents.
  */
 
-import { mkdirSync, readdirSync, writeFileSync } from 'node:fs'
+import { lstatSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { formatDay, type ConfigStore } from './workspace'
 
@@ -74,14 +74,38 @@ export function ensureWelcomeDocument(
   let created = false
   try {
     mkdirSync(workspace, { recursive: true })
-    writeFileSync(join(workspace, WELCOME_FILENAME), welcomeText(options.now ?? new Date()), 'utf8')
-    created = true
   } catch {
-    // A Workspace that cannot take the file is still usable: the editor opens
-    // on today's Daily Document, exactly as it did before. Remember the
-    // attempt so the next launch does not retry behind the user's back.
+    // A Workspace that cannot be created is still usable: the editor opens on
+    // today's Daily Document, exactly as it did before.
+  }
+
+  // Never write through a path that already exists: it may be a symlink to a
+  // file outside the Workspace, and truncating that file is not ours to do.
+  // `wx` closes the race between this check and the write.
+  const target = join(workspace, WELCOME_FILENAME)
+  if (!existsAt(target)) {
+    try {
+      writeFileSync(target, welcomeText(options.now ?? new Date()), {
+        encoding: 'utf8',
+        flag: 'wx'
+      })
+      created = true
+    } catch {
+      // Remember the attempt so the next launch does not retry behind the
+      // user's back, even when the file appeared between check and write.
+    }
   }
 
   configStore.markWelcomed(workspace)
   return created
+}
+
+/** True when anything occupies `path`, including a symlink or a directory. */
+function existsAt(path: string): boolean {
+  try {
+    lstatSync(path)
+    return true
+  } catch {
+    return false
+  }
 }
