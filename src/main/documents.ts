@@ -6,8 +6,8 @@
  * existing Document, so an accidental collision can never lose words.
  */
 
-import { existsSync, readdirSync, renameSync, statSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { existsSync, lstatSync, readdirSync, renameSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
 import type { CreateDocumentResult, RenameDocumentResult } from '../shared/api'
 import {
   composeDocumentText,
@@ -40,6 +40,7 @@ function pathFor(workspace: string, stem: string): string {
  */
 function canonicalPath(workspace: string, candidate: string): string {
   const name = basename(candidate)
+  const dir = dirname(candidate)
   let entries: string[]
   try {
     entries = readdirSync(workspace)
@@ -47,22 +48,30 @@ function canonicalPath(workspace: string, candidate: string): string {
     return candidate
   }
 
-  if (entries.includes(name)) return join(workspace, name)
+  if (entries.includes(name)) return join(dir, name)
 
+  // A case/normalization-insensitive volume can hold several entries that fold
+  // to the same name. Identity, not the fold, decides which one `candidate`
+  // names; on a fold-sensitive volume that entry may be the wrong file.
   const folded = name.normalize('NFC').toLowerCase()
-  const match = entries.find((entry) => entry.normalize('NFC').toLowerCase() === folded)
-  return match === undefined ? candidate : join(workspace, match)
+  const match = entries.find(
+    (entry) =>
+      entry.normalize('NFC').toLowerCase() === folded && sameFile(candidate, join(dir, entry))
+  )
+  return match === undefined ? candidate : join(dir, match)
 }
 
 /**
  * Whether two paths name the same file. `existsSync` alone cannot tell a
  * case-only rename apart from overwriting a distinct Document on a
- * case-sensitive volume; the inode can.
+ * case-sensitive volume; the inode can. `lstat` keeps a symlink distinct from
+ * the file it resolves to, so renaming over a link is a collision rather than
+ * a silent replacement of the link.
  */
 function sameFile(left: string, right: string): boolean {
   try {
-    const a = statSync(left)
-    const b = statSync(right)
+    const a = lstatSync(left)
+    const b = lstatSync(right)
     return a.dev === b.dev && a.ino === b.ino
   } catch {
     return false

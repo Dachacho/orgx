@@ -1,9 +1,12 @@
 import {
   existsSync,
+  lstatSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
+  readlinkSync,
   rmSync,
+  symlinkSync,
   writeFileSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -161,6 +164,21 @@ describe('renameDocument', () => {
     expect(result).toEqual({ kind: 'refused', reason: 'collision' })
     expect(readFileSync(join(root, 'Old.md'), 'utf8')).toBe('one')
     expect(readFileSync(join(root, 'New.md'), 'utf8')).toBe('two')
+  })
+
+  it('refuses to rename over a symlink pointing at the Document', () => {
+    const root = workspace()
+    writeFileSync(join(root, 'Plan.md'), 'body\n', 'utf8')
+    symlinkSync('Plan.md', join(root, 'New.md'))
+
+    const result = renameDocument(root, join(root, 'Plan.md'), 'New')
+
+    // A symlink is a distinct entry, not the Document it resolves to: renaming
+    // over it would silently replace the link instead of refusing the collision.
+    expect(result).toEqual({ kind: 'refused', reason: 'collision' })
+    expect(lstatSync(join(root, 'New.md')).isSymbolicLink()).toBe(true)
+    expect(readlinkSync(join(root, 'New.md'))).toBe('Plan.md')
+    expect(readFileSync(join(root, 'Plan.md'), 'utf8')).toBe('body\n')
   })
 
   it('treats a case-only rename as one file only when the volume does', () => {

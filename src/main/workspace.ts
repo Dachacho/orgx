@@ -54,6 +54,8 @@ function readRaw(configFile: string): RawConfig {
   return { workspacePath, welcomedWorkspaces }
 }
 
+let tmpCounter = 0
+
 function writeRaw(configFile: string, raw: RawConfig): void {
   mkdirSync(dirname(configFile), { recursive: true })
 
@@ -64,8 +66,9 @@ function writeRaw(configFile: string, raw: RawConfig): void {
   }
 
   // Write beside the config and rename over it, so a crash mid-write cannot
-  // leave a half-written file where the remembered Workspace used to be.
-  const temporary = `${configFile}.tmp`
+  // leave a half-written file where the remembered Workspace used to be. A
+  // unique temp name keeps two writers from racing on the same temp file.
+  const temporary = `${configFile}.${process.pid}.${tmpCounter++}.tmp`
   try {
     writeFileSync(temporary, `${JSON.stringify(payload, null, 2)}\n`, 'utf8')
     renameSync(temporary, configFile)

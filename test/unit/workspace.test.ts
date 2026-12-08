@@ -145,6 +145,17 @@ describe('createConfigStore', () => {
     expect(readdirSync(join(root, 'app-config'))).toEqual(['config.json'])
   })
 
+  it('removes its temp file when the rename fails', () => {
+    const store = createConfigStore(configFile())
+    // A directory in the config's place makes the final rename fail after the
+    // temp file has been written.
+    mkdirSync(configFile(), { recursive: true })
+
+    expect(() => store.write('/tmp/notes')).toThrow()
+
+    expect(readdirSync(join(root, 'app-config'))).toEqual(['config.json'])
+  })
+
   // A read-only parent refuses the temp write; the old config must survive
   // intact rather than being truncated in place. Root ignores the mode bits.
   it.skipIf(process.getuid?.() === 0)(

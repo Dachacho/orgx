@@ -522,7 +522,7 @@ export function createWorkspaceIndex(options: WorkspaceIndexOptions): WorkspaceI
     // NFC query. The match's offsets and length then land in that same
     // composed text the snippet is built from; lowercasing first could change
     // its length and misplace the highlight.
-    const pattern = new RegExp(escapeRegExp(needle), 'i')
+    const pattern = new RegExp(escapeRegExp(needle), 'iu')
 
     const titleHits: SearchHit[] = []
     const lineHits: SearchHit[] = []
