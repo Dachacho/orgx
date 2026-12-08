@@ -79,6 +79,65 @@ export class OverlayHost {
   private submitting = false
   private previousFocus: HTMLElement | null = null
 
+  /**
+   * Overlay keys are handled at the document while the shell is open, not on
+   * the input alone. Clicking non-focusable panel padding moves focus to
+   * `<body>`, where an input-scoped listener never hears Esc or the arrows.
+   */
+  private readonly onKeydown = (event: KeyboardEvent): void => {
+    if (this.root === null || this.input === null) return
+
+    // An IME candidate window owns Enter/Escape while it is composing.
+    if (event.isComposing || event.keyCode === 229) return
+
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      // An in-flight write must settle before the shell can disappear.
+      if (this.submitting) return
+      this.close()
+      return
+    }
+
+    if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      event.stopPropagation()
+      this.move(1)
+      return
+    }
+
+    if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      event.stopPropagation()
+      this.move(-1)
+      return
+    }
+
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      event.stopPropagation()
+      if (this.config?.kind === 'submit') void this.submit()
+      else this.activate(this.active)
+      return
+    }
+
+    if (event.key === 'Tab') {
+      // The shell is modal: focus stays on its input and its rows react to
+      // the arrow keys, so Tab cannot walk out into the page behind it.
+      event.preventDefault()
+      event.stopPropagation()
+      this.input.focus()
+    }
+  }
+
+  /** Pull focus back if anything outside the shell claims it while open. */
+  private readonly onFocusIn = (event: FocusEvent): void => {
+    const root = this.root
+    if (root === null) return
+    if (event.target instanceof Node && root.contains(event.target)) return
+    this.input?.focus()
+  }
+
   isOpen(): boolean {
     return this.root !== null
   }
@@ -102,13 +161,42 @@ export class OverlayHost {
 
     const scrim = document.createElement('div')
     scrim.className = 'overlay-scrim'
-    scrim.addEventListener('click', () => this.close())
+    scrim.addEventListener('click', () => {
+      // A click outside must not hide the shell mid-write either.
+      if (this.submitting) return
+      this.close()
+    })
 
     const panel = document.createElement('div')
     panel.className = 'overlay'
     panel.setAttribute('role', 'dialog')
     panel.setAttribute('aria-modal', 'true')
     panel.setAttribute('aria-label', config.label)
+
+    // Padding and gaps inside the panel are not focusable. Swallow their
+    // mousedown so the input keeps focus and its caret, then refocus in case
+    // the browser moved focus anyway (middle-click, click on empty list space).
+    panel.addEventListener('mousedown', (event) => {
+      const target = event.target
+      if (
+        target instanceof Element &&
+        target.closest('input, textarea, button, select, a, [contenteditable]') !== null
+      ) {
+        return
+      }
+      event.preventDefault()
+      this.input?.focus()
+    })
+    panel.addEventListener('click', (event) => {
+      const target = event.target
+      if (
+        target instanceof Element &&
+        target.closest('input, textarea, button, select, a, [contenteditable]') !== null
+      ) {
+        return
+      }
+      this.input?.focus()
+    })
 
     const inputBar = document.createElement('div')
     inputBar.className = 'overlay-input-bar'
@@ -159,40 +247,10 @@ export class OverlayHost {
       void this.render(input.value)
     })
 
-    input.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        event.stopPropagation()
-        this.close()
-        return
-      }
-
-      if (event.key === 'ArrowDown') {
-        event.preventDefault()
-        this.move(1)
-        return
-      }
-
-      if (event.key === 'ArrowUp') {
-        event.preventDefault()
-        this.move(-1)
-        return
-      }
-
-      if (event.key === 'Enter') {
-        event.preventDefault()
-        if (this.config?.kind === 'submit') void this.submit()
-        else this.activate(this.active)
-        return
-      }
-
-      if (event.key === 'Tab') {
-        // The shell is modal: focus stays on its input and its rows react to
-        // the arrow keys, so Tab cannot walk out into the page behind it.
-        event.preventDefault()
-        input.focus()
-      }
-    })
+    // Capture phase so nothing under the shell can consume Esc, Tab or the
+    // arrows before the overlay sees them.
+    document.addEventListener('keydown', this.onKeydown, true)
+    document.addEventListener('focusin', this.onFocusIn, true)
 
     input.focus()
     this.renderBadges(input.value)
@@ -201,6 +259,9 @@ export class OverlayHost {
 
   close(): void {
     if (this.root === null) return
+
+    document.removeEventListener('keydown', this.onKeydown, true)
+    document.removeEventListener('focusin', this.onFocusIn, true)
 
     const config = this.config
     this.root.remove()
