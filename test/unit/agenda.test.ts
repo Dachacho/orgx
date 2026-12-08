@@ -4,7 +4,6 @@ import {
   closeAgendaTask,
   parseAgendaDay,
   toggleAgendaRowState,
-  toggleTaskDone,
   type AgendaSourceNode
 } from '../../src/shared/agenda'
 
@@ -274,6 +273,17 @@ describe('buildAgenda', () => {
     expect(agenda.rows[0]?.daysFromToday).toBe(-2)
     expect(agenda.rows[0]?.iso).toBe('2026-12-05')
   })
+  it('keeps a DONE Task with a blank closed:: stub visible in done instead of silently hiding it', () => {
+    const agenda = buildAgenda(
+      [
+        node({ title: 'Blank closed', state: 'DONE', closed: '' }),
+        node({ title: 'Whitespace closed', state: 'DONE', closed: '   ' }),
+        node({ title: 'Real closed', state: 'DONE', closed: '2026-12-06' })
+      ],
+      monday
+    )
+    expect(agenda.done.map((row) => row.title)).toEqual(['Blank closed', 'Whitespace closed'])
+  })
 })
 
 describe('parseAgendaDay', () => {
@@ -283,25 +293,6 @@ describe('parseAgendaDay', () => {
     expect(parseAgendaDay('2026-02-30')).toBeNull()
     expect(parseAgendaDay('2026-1-1')).toBeNull()
     expect(parseAgendaDay('dec 1')).toBeNull()
-  })
-})
-
-describe('toggleTaskDone', () => {
-  it('changes only the TODO keyword and preserves every other byte', () => {
-    const source = '# TODO Renew\r\nid:: 7f3c\r\nbody\r\n## Child\n'
-    expect(toggleTaskDone(source, 0)).toBe('# DONE Renew\r\nid:: 7f3c\r\nbody\r\n## Child\n')
-  })
-
-  it('finds the heading that contains the offset', () => {
-    const source = '# Parent\n## TODO Child\nbody\n'
-    const offset = source.indexOf('## TODO')
-    expect(toggleTaskDone(source, offset + 3)).toBe('# Parent\n## DONE Child\nbody\n')
-  })
-
-  it('does nothing when the Node is not a TODO Task', () => {
-    expect(toggleTaskDone('# DONE Already\n', 0)).toBeNull()
-    expect(toggleTaskDone('# Note\n', 0)).toBeNull()
-    expect(toggleTaskDone('# TODO Gone\n', 999)).toBeNull()
   })
 })
 
@@ -341,6 +332,10 @@ describe('toggleAgendaRowState', () => {
     const stale = '## TODO Renew\nclosed:: 2026-12-06\nbody\n'
     expect(toggleAgendaRowState(stale, 0)).toBe('## DONE Renew\nbody\n')
   })
+  it('refuses a stale offset when expectedTitle no longer matches', () => {
+    expect(toggleAgendaRowState('## TODO Different\n', 0, 'Original')).toBeNull()
+    expect(toggleAgendaRowState('## TODO Original\n', 0, 'Original')).toBe('## DONE Original\n')
+  })
 })
 
 describe('closeAgendaTask', () => {
@@ -373,9 +368,13 @@ describe('closeAgendaTask', () => {
     )
   })
 
-  it('refuses a Node that is missing or not DONE', () => {
+  it('refuses a Node that is missing, not DONE, or mismatched by expectedTitle', () => {
     expect(closeAgendaTask('## TODO Renew\n', 0, '2026-12-08')).toBeNull()
     expect(closeAgendaTask('## DONE Renew\n', 999, '2026-12-08')).toBeNull()
+    expect(closeAgendaTask('## DONE Other\n', 0, '2026-12-08', 'Renew')).toBeNull()
+    expect(closeAgendaTask('## DONE Renew\n', 0, '2026-12-08', 'Renew')).toBe(
+      '## DONE Renew\nclosed:: 2026-12-08\n'
+    )
   })
 
   it('finds the heading that contains the offset', () => {

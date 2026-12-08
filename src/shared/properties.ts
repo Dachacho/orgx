@@ -179,14 +179,33 @@ export function applyTextEdits(source: string, edits: readonly TextEdit[]): stri
   return result + source.slice(cursor)
 }
 
-/** The heading whose line contains `offset`, for pure Agenda edits. */
-export function headingAtOffset(
-  headings: readonly OutlineHeading[],
-  offset: number
-): OutlineHeading | null {
-  return (
-    headings.find((heading) => heading.from === offset) ??
-    headings.find((heading) => offset >= heading.from && offset <= heading.lineEnd) ??
-    null
-  )
+/** Insert `TODO` on a stateless heading, preserving existing spacing around `#`. */
+export function todoInsertion(heading: OutlineHeading): TextEdit {
+  const needsLeadingSpace = heading.titleFrom === heading.hashEnd
+  const needsTrailingSpace = heading.titleFrom < heading.lineEnd || !needsLeadingSpace
+  const insert = `${needsLeadingSpace ? ' ' : ''}TODO${needsTrailingSpace ? ' ' : ''}`
+  return { from: heading.titleFrom, to: heading.titleFrom, insert }
+}
+
+/**
+ * Edits that advance a Node's State (`null → TODO`, `TODO ↔ DONE`) and drop
+ * any `closed::` property in the same atomic step.
+ */
+export function stateToggleEdits(source: string, heading: OutlineHeading): TextEdit[] | null {
+  const edits: TextEdit[] = []
+
+  if (heading.state === null) {
+    edits.push(todoInsertion(heading))
+  } else {
+    if (heading.stateFrom === null || heading.stateTo === null) return null
+    const next = heading.state === 'TODO' ? 'DONE' : 'TODO'
+    edits.push({ from: heading.stateFrom, to: heading.stateTo, insert: next })
+  }
+
+  // Reopening a closed Task, or marking a stale closed Task DONE again, drops
+  // `closed::` in the same step so it lands cleanly in Open or Done.
+  const closed = removeProperty(source, heading, 'closed')
+  if (closed !== null) edits.push(closed)
+
+  return edits
 }

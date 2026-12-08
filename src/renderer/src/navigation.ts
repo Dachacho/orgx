@@ -611,19 +611,32 @@ export function createNavigator(options: NavigatorOptions): Navigator {
       return false
     }
 
-    // The Agenda and the editor must share one stamp after an in-place write;
-    // otherwise returning to the Document would look like an external edit.
+    // The Agenda and the editor must share one stamp and undo snapshot after an
+    // in-place write; otherwise returning to the Document would look like an
+    // external edit or discard the open Document's undo history.
     if (current.documentPath === result.documentPath) {
       applyingReload = true
       editor.replaceDoc(nextBody)
       applyingReload = false
       save?.adoptDisk(stampOf(result))
+      undo?.touch()
+      undo?.flush()
+      const top = backStack.peek()
+      if (top !== undefined && top.agenda !== true && top.documentPath === result.documentPath) {
+        top.caret = editor.caret()
+      }
     }
 
     return true
   }
 
-  async function toggleAgendaState(row: AgendaRow): Promise<void> {
+  async function editAgendaRow(
+    row: AgendaRow,
+    mutate: (body: string) => string | null,
+    missingMessage: string,
+    failurePrefix: string,
+    successNotice?: string
+  ): Promise<void> {
     if (switching) return
 
     switching = true
@@ -632,52 +645,45 @@ export function createNavigator(options: NavigatorOptions): Navigator {
 
       const snapshot = await api.readDocument(row.documentPath)
       const split = splitDocumentTitle(snapshot.text)
-      const nextBody = toggleAgendaRowState(split.body, row.offset)
+      const nextBody = mutate(split.body)
       if (nextBody === null) {
-        reveal.flash('That Task is no longer in the file.')
+        reveal.flash(missingMessage)
         options.onAgenda(await loadAgenda())
         return
       }
 
-      await writeAgendaBody(snapshot, split.title, nextBody)
+      const written = await writeAgendaBody(snapshot, split.title, nextBody)
+      if (!written) return
+
       await refreshDocuments()
       options.onAgenda(await loadAgenda())
+      if (successNotice !== undefined) reveal.flash(successNotice)
     } catch (error) {
-      reveal.flash(`Could not update that Task — ${reasonOf(error)}`)
+      reveal.flash(`${failurePrefix} — ${reasonOf(error)}`)
     } finally {
       switching = false
     }
   }
 
+  async function toggleAgendaState(row: AgendaRow): Promise<void> {
+    await editAgendaRow(
+      row,
+      (body) => toggleAgendaRowState(body, row.offset, row.title),
+      'That Task is no longer in the file.',
+      'Could not update that Task'
+    )
+  }
+
   /** Close one finished Task by writing `closed:: <local today>`. */
   async function closeDoneTask(row: AgendaRow): Promise<void> {
-    if (switching) return
-
-    switching = true
-    try {
-      if (!(await flushCurrent())) return
-
-      const snapshot = await api.readDocument(row.documentPath)
-      const split = splitDocumentTitle(snapshot.text)
-      const nextBody = closeAgendaTask(
-        split.body,
-        row.offset,
-        formatCalendarDay(new Date())
-      )
-      if (nextBody === null) {
-        reveal.flash('That Task is no longer in the file.')
-        options.onAgenda(await loadAgenda())
-        return
-      }
-
-      await writeAgendaBody(snapshot, split.title, nextBody)
-      await refreshDocuments()
-      options.onAgenda(await loadAgenda())
-    } catch (error) {
-      reveal.flash(`Could not close that Task — ${reasonOf(error)}`)
-    } finally {
-      switching = false
-    }
+    const isoDate = formatCalendarDay(new Date())
+    await editAgendaRow(
+      row,
+      (body) => closeAgendaTask(body, row.offset, isoDate, row.title),
+      'That Task is no longer finished.',
+      'Could not close that Task',
+      `Closed “${row.title}”.`
+    )
   }
 
   /**
@@ -700,21 +706,36 @@ export function createNavigator(options: NavigatorOptions): Navigator {
       }
 
       const isoDate = formatCalendarDay(new Date())
+      let closedCount = 0
+      let hadConflict = false
       for (const [documentPath, rows] of byDocument) {
         const snapshot = await api.readDocument(documentPath)
         const split = splitDocumentTitle(snapshot.text)
         let nextBody = split.body
+        let docClosed = 0
 
         for (const row of [...rows].sort((left, right) => right.offset - left.offset)) {
-          nextBody = closeAgendaTask(nextBody, row.offset, isoDate) ?? nextBody
+          const updated = closeAgendaTask(nextBody, row.offset, isoDate, row.title)
+          if (updated !== null && updated !== nextBody) {
+            nextBody = updated
+            docClosed += 1
+          }
         }
 
         if (nextBody === split.body) continue
-        await writeAgendaBody(snapshot, split.title, nextBody)
+        const written = await writeAgendaBody(snapshot, split.title, nextBody)
+        if (!written) {
+          hadConflict = true
+          break
+        }
+        closedCount += docClosed
       }
 
       await refreshDocuments()
       options.onAgenda(await loadAgenda())
+      if (!hadConflict && closedCount > 0) {
+        reveal.flash(closedCount === 1 ? 'Closed 1 Task.' : `Closed ${closedCount} Tasks.`)
+      }
     } catch (error) {
       reveal.flash(`Could not close the finished Tasks — ${reasonOf(error)}`)
     } finally {
@@ -789,7 +810,10 @@ export function createNavigator(options: NavigatorOptions): Navigator {
 
         const previousBody = editor.text()
         const nextBody = appendCaptureNode(previousBody, line)
-        if (nextBody === null || !nextBody.startsWith(previousBody)) return false
+        if (nextBody === null || !nextBody.startsWith(previousBody)) {
+          if (line.trim() !== '') reveal.flash('Add a title to capture.')
+          return false
+        }
 
         const suffix = nextBody.slice(previousBody.length)
         editor.appendDoc(suffix)
@@ -811,7 +835,10 @@ export function createNavigator(options: NavigatorOptions): Navigator {
       // the atomic save path, then let the Index rescan it on the next read.
       const snapshot = await api.readDocument(documentPath)
       const nextText = appendCaptureNode(snapshot.text, line)
-      if (nextText === null) return false
+      if (nextText === null) {
+        if (line.trim() !== '') reveal.flash('Add a title to capture.')
+        return false
+      }
 
       const result = await api.write(documentPath, nextText, stampOf(snapshot))
       if (result.kind === 'conflict') {

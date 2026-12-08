@@ -45,7 +45,7 @@ A **Node** carrying a **State**. Not a separate kind of thing, and not a record 
 _Avoid_: To-do, item, issue
 
 **Agenda**:
-A view listing the **Workspace**'s open and finished **Tasks**, with an `Open` view ordered nearest first and a `Done` view for unclosed `DONE` Tasks.
+A view over the **Workspace**'s **Tasks** (plus hand-dated stateless **Nodes**), split into an `Open` view (`OVERDUE`, `TODAY`, `NEXT 7 DAYS`, `LATER`, `UNDATED`, `NEEDS FIX`) and a `Done` view for `DONE` **Tasks** not yet **Closed**.
 _Avoid_: Planner, calendar, dashboard
 
 **Closed**:

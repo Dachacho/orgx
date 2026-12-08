@@ -287,7 +287,7 @@ class DeadlineChipWidget extends WidgetType {
 /** A quiet `Closed Dec 8` chip; clicking it enters the raw property line. */
 class ClosedChipWidget extends WidgetType {
   constructor(
-    private readonly from: number,
+    private readonly anchorFrom: number,
     private readonly value: string
   ) {
     super()
@@ -295,7 +295,9 @@ class ClosedChipWidget extends WidgetType {
 
   eq(other: WidgetType): boolean {
     return (
-      other instanceof ClosedChipWidget && other.from === this.from && other.value === this.value
+      other instanceof ClosedChipWidget &&
+      other.anchorFrom === this.anchorFrom &&
+      other.value === this.value
     )
   }
 
@@ -306,7 +308,7 @@ class ClosedChipWidget extends WidgetType {
     const chip = document.createElement('span')
     chip.className = 'closed-chip'
     chip.dataset.iso = iso ?? ''
-    chip.title = label === null ? this.value : `Closed ${label} — click to edit the line`
+    chip.title = label === null ? this.value : `Closed ${label} — click to edit`
     chip.textContent = label === null ? this.value : `Closed ${label}`
 
     chip.addEventListener('mousedown', (event) => event.preventDefault())
@@ -315,7 +317,7 @@ class ClosedChipWidget extends WidgetType {
       event.stopPropagation()
       // Entering the line makes the caret sit inside the hidden span, which
       // reveals the raw `closed:: YYYY-MM-DD` in the next decoration pass.
-      view.dispatch({ selection: { anchor: this.from }, scrollIntoView: true })
+      view.dispatch({ selection: { anchor: this.anchorFrom }, scrollIntoView: true })
       view.focus()
     })
 
@@ -522,8 +524,10 @@ function buildTaskDecorations(state: EditorState, notice: Notice): DecorationSet
       }
     }
 
-    // `closed::` is read-only in the editor: off-caret it collapses into a quiet
+    // `closed::` only settles DONE Tasks: off-caret it collapses into a quiet
     // chip after the deadline, and entering the raw line reveals it again.
+    // A stray `closed::` on a TODO or plain heading stays raw and visible.
+    if (heading.state !== 'DONE') continue
     const closed = readNodeClosed(source, heading)
     if (closed === null) continue
 
@@ -535,7 +539,7 @@ function buildTaskDecorations(state: EditorState, notice: Notice): DecorationSet
 
     decorations.push(
       Decoration.widget({
-        widget: new ClosedChipWidget(closed.from, closedValue),
+        widget: new ClosedChipWidget(closed.textEnd, closedValue),
         side: 2
       }).range(headingLine.to)
     )
@@ -557,20 +561,17 @@ function buildHiddenPropertyRanges(state: EditorState): DecorationSet {
     const deadline = readNodeDeadline(source, heading)
     if (deadline !== null) {
       const editing = open !== null && open.headingFrom === heading.from
-      if (!editing) {
-        const value = deadlineValue(source, deadline)
-        if (parseDeadlineDate(value) === null) {
-          // Leave an unreadable line raw and visible.
-        } else if (head < deadline.from || head > deadline.textEnd) {
-          const hidden = hiddenLine(state, deadline)
-          if (hidden !== null) ranges.push(hidden)
-        }
-      } else {
+      const hideDeadline =
+        editing ||
+        (parseDeadlineDate(deadlineValue(source, deadline)) !== null &&
+          (head < deadline.from || head > deadline.textEnd))
+      if (hideDeadline) {
         const hidden = hiddenLine(state, deadline)
         if (hidden !== null) ranges.push(hidden)
       }
     }
 
+    if (heading.state !== 'DONE') continue
     const closed = readNodeClosed(source, heading)
     if (closed === null) continue
 

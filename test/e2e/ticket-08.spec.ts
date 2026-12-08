@@ -125,10 +125,10 @@ test('Ctrl/Cmd+Shift+A opens Open/Done tabs with LATER, UNDATED and broken deadl
   if (await sidebar.isHidden()) await window.keyboard.press(`${mod}+\\`)
   await expect(sidebar.locator('[data-nav="agenda"]')).toHaveClass(/sidebar-row-active/)
 
-  // Open is the default tab. Done carries the unclosed count and Close all.
+  // Open is the default tab; Close all only appears once the user views Done.
   await expect(openTab(window)).toHaveAttribute('aria-selected', 'true')
   await expect(doneTab(window)).toHaveText('Done 2')
-  await expect(window.locator('#agenda-close-all')).toBeVisible()
+  await expect(window.locator('#agenda-close-all')).toBeHidden()
 
   const labels = await window.locator('.agenda-section-header').allTextContents()
   expect(labels).toEqual([
@@ -170,8 +170,9 @@ test('Ctrl/Cmd+Shift+A opens Open/Done tabs with LATER, UNDATED and broken deadl
   await expect(needsFix).toContainText('someday')
   await expect(needsFix.locator('.agenda-deadline-invalid')).toHaveText('someday')
 
-  // The Done tab lists only unclosed DONE Tasks, muted with a strike.
+  // The Done tab lists only unclosed DONE Tasks, muted with a strike, and reveals Close all.
   const done = await showDone(window)
+  await expect(window.locator('#agenda-close-all')).toBeVisible()
   const finished = done.locator('.agenda-done-row').filter({ hasText: 'Finished' })
   await expect(finished).toBeVisible()
   await expect(finished).toContainText('Work')

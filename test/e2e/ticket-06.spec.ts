@@ -466,7 +466,7 @@ test('the Reveal line stays calm, shows four hints and clears notices on time', 
   await window.locator('#sidebar [data-nav="agenda"]').click()
   const agendaReveal = window.locator('#reveal')
   await expect(agendaReveal).toHaveAttribute('data-reveal-context', 'agenda')
-  await expect(agendaReveal.locator('.reveal-command')).toHaveCount(3)
+  await expect(agendaReveal.locator('.reveal-command')).toHaveCount(4)
 
   await window.keyboard.press('Escape')
   await expect(agendaReveal).toHaveAttribute('data-reveal-context', 'outline')

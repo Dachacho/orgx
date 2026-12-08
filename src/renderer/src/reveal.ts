@@ -9,7 +9,7 @@ export interface RevealCommand {
 }
 
 /** All the commands available in each focus context, keyed by context name. */
-export const REVEAL_CONTEXT_IDS = ['outline', 'overlay', 'capture', 'agenda'] as const
+export const REVEAL_CONTEXT_IDS = ['outline', 'overlay', 'capture', 'agenda', 'agenda-done'] as const
 
 /** The fixed set of focus contexts the reveal line can show. */
 export type RevealContextId = (typeof REVEAL_CONTEXT_IDS)[number]

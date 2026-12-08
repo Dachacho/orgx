@@ -108,7 +108,8 @@ async function start(): Promise<void> {
       onToggle: (row) => void navigator?.toggleAgendaState(row),
       onCloseTask: (row) => void navigator?.closeDoneTask(row),
       onCloseAll: () => void navigator?.closeAllDoneTasks(),
-      onClose: () => void navigator?.closeAgenda()
+      onClose: () => void navigator?.closeAgenda(),
+      onRevealZone: (zone) => reveal.show(zone)
     }
   )
 

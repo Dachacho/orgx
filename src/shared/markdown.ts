@@ -607,6 +607,16 @@ export function outlineHeadings(source: string): OutlineHeading[] {
   return outline
 }
 
+/** The heading whose line contains `offset`, or null when `offset` is elsewhere. */
+export function headingAtOffset(
+  headings: readonly OutlineHeading[],
+  offset: number
+): OutlineHeading | null {
+  return (
+    headings.find((heading) => offset >= heading.from && offset <= heading.lineEnd) ?? null
+  )
+}
+
 function serialiseNode(node: Node): string {
   const hashes = '#'.repeat(node.level)
   const state = node.state === null ? '' : node.state + node.format.stateSeparator

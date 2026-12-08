@@ -15,7 +15,8 @@ const contexts: RevealContexts = {
   ],
   overlay: [{ id: 'close', keys: ['Esc'], label: 'Close' }],
   capture: [],
-  agenda: []
+  agenda: [],
+  'agenda-done': []
 }
 
 let line: RevealLine | null = null

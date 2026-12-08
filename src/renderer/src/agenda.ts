@@ -8,6 +8,8 @@
  */
 
 import type { Agenda, AgendaRow, AgendaSection } from '../../shared/agenda'
+import { isMac } from './commands'
+import type { RevealContextId } from './reveal'
 
 type AgendaTab = 'open' | 'done'
 
@@ -22,6 +24,8 @@ export interface AgendaCallbacks {
   onCloseAll: () => void
   /** Esc / the back path left the Agenda. */
   onClose: () => void
+  /** Keep the Reveal line aligned with the active Agenda tab. */
+  onRevealZone?: (zone: Extract<RevealContextId, 'agenda' | 'agenda-done'>) => void
 }
 
 export class AgendaView {
@@ -64,7 +68,10 @@ export class AgendaView {
     this.open = true
     this.root.hidden = false
     // Every fresh open starts on Open; an in-place refresh keeps the tab.
-    if (!wasOpen) this.tab = 'open'
+    if (!wasOpen) {
+      this.tab = 'open'
+      this.syncRevealZone(false)
+    }
 
     this.rows = this.rowsForTab()
     const surviving =
@@ -87,6 +94,7 @@ export class AgendaView {
     this.lastSelectedId = this.rows[this.active]?.id ?? this.lastSelectedId
     this.open = false
     this.tab = 'open'
+    this.root.dataset.revealZone = 'agenda'
     this.agenda = null
     this.root.hidden = true
     this.rows = []
@@ -100,6 +108,7 @@ export class AgendaView {
   /** The one key handler the window delegates to while the Agenda is open. */
   handleKeydown(event: KeyboardEvent): boolean {
     if (!this.open) return false
+    if (event.metaKey || event.ctrlKey || event.altKey) return false
 
     switch (event.key) {
       case 'ArrowLeft':
@@ -114,6 +123,19 @@ export class AgendaView {
       case '2':
         this.setTab('done')
         return true
+      case 'c':
+      case 'C': {
+        if (this.tab !== 'done') return false
+        if (event.shiftKey) {
+          if (this.rows.length === 0) return false
+          this.callbacks.onCloseAll()
+          return true
+        }
+        const row = this.rows[this.active]
+        if (row === undefined) return false
+        this.callbacks.onCloseTask(row)
+        return true
+      }
       case 'ArrowDown':
         this.move(1)
         return true
@@ -143,6 +165,12 @@ export class AgendaView {
     return this.tab === 'open' ? [...this.agenda.rows] : [...this.agenda.done]
   }
 
+  private syncRevealZone(notify: boolean): void {
+    const zone = this.tab === 'done' ? 'agenda-done' : 'agenda'
+    this.root.dataset.revealZone = zone
+    if (notify) this.callbacks.onRevealZone?.(zone)
+  }
+
   private setTab(tab: AgendaTab): void {
     if (this.tab === tab) {
       this.root.focus()
@@ -153,6 +181,7 @@ export class AgendaView {
     this.rows = this.rowsForTab()
     this.active = this.rows.length === 0 ? -1 : 0
     this.lastSelectedId = null
+    this.syncRevealZone(true)
     this.render()
     this.root.focus()
 
@@ -196,29 +225,39 @@ export class AgendaView {
 
   private renderTabs(agenda: Agenda): void {
     const openTab = document.createElement('button')
+    openTab.id = 'agenda-tab-open'
     openTab.type = 'button'
     openTab.className = 'agenda-tab'
     openTab.dataset.tab = 'open'
+    openTab.tabIndex = this.tab === 'open' ? 0 : -1
     openTab.setAttribute('role', 'tab')
+    openTab.setAttribute('aria-controls', 'agenda-panel')
     openTab.setAttribute('aria-selected', this.tab === 'open' ? 'true' : 'false')
     openTab.textContent = 'Open'
     openTab.addEventListener('click', () => this.setTab('open'))
 
     const doneTab = document.createElement('button')
+    doneTab.id = 'agenda-tab-done'
     doneTab.type = 'button'
     doneTab.className = 'agenda-tab'
     doneTab.dataset.tab = 'done'
+    doneTab.tabIndex = this.tab === 'done' ? 0 : -1
     doneTab.setAttribute('role', 'tab')
+    doneTab.setAttribute('aria-controls', 'agenda-panel')
     doneTab.setAttribute('aria-selected', this.tab === 'done' ? 'true' : 'false')
     doneTab.textContent = `Done ${agenda.done.length}`
     doneTab.addEventListener('click', () => this.setTab('done'))
 
     this.tabsElement.replaceChildren(openTab, doneTab)
-    this.closeAllElement.hidden = agenda.done.length === 0
+    const panel = this.sectionsElement.parentElement
+    if (panel?.id === 'agenda-panel') {
+      panel.setAttribute('aria-labelledby', this.tab === 'done' ? 'agenda-tab-done' : 'agenda-tab-open')
+    }
+    this.closeAllElement.hidden = this.tab !== 'done' || agenda.done.length === 0
   }
 
   private renderEmptyOpen(agenda: Agenda): HTMLElement {
-    const key = navigator.userAgent.includes('Mac') ? '⌘N' : 'Ctrl+N'
+    const key = isMac ? '⌘N' : 'Ctrl+N'
     return this.renderEmpty(
       agenda.taskCount === 0
         ? `No dated Tasks. Capture one with ${key}.`
@@ -268,8 +307,13 @@ export class AgendaView {
     element.setAttribute('aria-selected', index === this.active ? 'true' : 'false')
     if (index === this.active) element.classList.add('agenda-row-selected')
 
-    element.append(this.renderState(row), this.renderDeadline(row))
+    element.append(this.renderState(row), this.renderDeadline(row), ...this.headingCells(row))
+    element.addEventListener('click', () => this.jump(index))
+    parent.append(element)
+    return element
+  }
 
+  private headingCells(row: AgendaRow): [HTMLElement, HTMLElement] {
     const heading = document.createElement('span')
     heading.className = 'agenda-heading'
     heading.textContent = row.title
@@ -280,10 +324,7 @@ export class AgendaView {
     documentTitle.textContent = row.documentTitle
     documentTitle.title = row.documentTitle
 
-    element.append(heading, documentTitle)
-    element.addEventListener('click', () => this.jump(index))
-    parent.append(element)
-    return element
+    return [heading, documentTitle]
   }
 
   private renderDeadline(row: AgendaRow): HTMLElement {
@@ -300,7 +341,7 @@ export class AgendaView {
       date.textContent = row.dateLabel
       deadline.append(date)
 
-      if (row.daysFromToday !== null && row.daysFromToday < 0) {
+      if (row.state !== 'DONE' && row.daysFromToday !== null && row.daysFromToday < 0) {
         const overdue = document.createElement('span')
         overdue.className = 'agenda-overdue'
         overdue.textContent = `${-row.daysFromToday}d overdue`
@@ -358,15 +399,6 @@ export class AgendaView {
     if (index === this.active) element.classList.add('agenda-row-selected')
     element.title = row.headingPath === '' ? row.title : `${row.headingPath} › ${row.title}`
 
-    const heading = document.createElement('span')
-    heading.className = 'agenda-heading'
-    heading.textContent = row.title
-
-    const documentTitle = document.createElement('span')
-    documentTitle.className = 'agenda-document'
-    documentTitle.textContent = row.documentTitle
-    documentTitle.title = row.documentTitle
-
     const close = document.createElement('button')
     close.type = 'button'
     close.className = 'agenda-close'
@@ -379,7 +411,7 @@ export class AgendaView {
       this.callbacks.onCloseTask(row)
     })
 
-    element.append(this.renderState(row), this.renderDeadline(row), heading, documentTitle, close)
+    element.append(this.renderState(row), this.renderDeadline(row), ...this.headingCells(row), close)
     element.addEventListener('click', () => this.jump(index))
     parent.append(element)
     return element

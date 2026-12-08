@@ -19,10 +19,6 @@ function todayText(box: Harness): string {
   return readTextOrEmpty(todayFile(box.workspace))
 }
 
-function file(box: Harness): string {
-  return readTextOrEmpty(todayFile(box.workspace))
-}
-
 async function openCapture(window: Page): Promise<void> {
   await window.keyboard.press(`${mod}+n`)
   await expect(window.locator('.overlay')).toHaveAttribute('aria-label', 'Quick capture')
@@ -60,6 +56,7 @@ test('⌘N gives dated text a live TODO badge, the date badge, and a deadline pr
   const iso = parseDeadlineInput('tomorrow')
   if (iso === null) throw new Error('the test date should parse')
   const label = formatCalendarDayLabel(iso)
+  if (label === null) throw new Error('the test date label should format')
 
   await openCapture(window)
   await window.locator('.overlay-input').fill('pay rent tomorrow')
@@ -67,7 +64,7 @@ test('⌘N gives dated text a live TODO badge, the date badge, and a deadline pr
   await expect(stateBadge(window)).toBeVisible()
   await expect(stateBadge(window)).toHaveText('TODO')
   await expect(dateBadge(window)).toBeVisible()
-  await expect(dateBadge(window)).toHaveText(label ?? '')
+  await expect(dateBadge(window)).toHaveText(label)
 
   await window.keyboard.press('Enter')
   await expect.poll(() => todayText(box), FAST_POLL).toBe(
@@ -82,12 +79,14 @@ test('⌘N keeps explicit DONE, makes explicit TODO an undated Task, and leaves 
 
   const iso = parseDeadlineInput('tomorrow')
   if (iso === null) throw new Error('the test date should parse')
+  const label = formatCalendarDayLabel(iso)
+  if (label === null) throw new Error('the test date label should format')
 
   // Explicit DONE survives a parsed date.
   await openCapture(window)
   await window.locator('.overlay-input').fill('DONE pay rent tomorrow')
   await expect(stateBadge(window)).toHaveText('DONE')
-  await expect(dateBadge(window)).toHaveText(formatCalendarDayLabel(iso) ?? '')
+  await expect(dateBadge(window)).toHaveText(label)
   await window.keyboard.press('Enter')
   await expect.poll(() => todayText(box), FAST_POLL).toContain(
     `# DONE pay rent\ndeadline:: ${iso}\n`
@@ -151,11 +150,11 @@ test('a closed DONE Task collapses into a Closed chip, reveals raw on entry, and
   // Clicking the DONE badge reopens to TODO and drops closed:: in one step.
   await window.locator('#editor .state-badge[data-state="DONE"]').click()
   const reopened = `# TODO Renew lease\ndeadline:: ${deadlineIso}\nbody\n`
-  await expect.poll(() => file(box), FAST_POLL).toBe(reopened)
+  await expect.poll(() => todayText(box), FAST_POLL).toBe(reopened)
 
   // One undo restores both the keyword and the closed property.
   await window.keyboard.press(`${mod}+z`)
-  await expect.poll(() => file(box), FAST_POLL).toBe(source)
+  await expect.poll(() => todayText(box), FAST_POLL).toBe(source)
 
   await app.close()
 })
@@ -237,6 +236,122 @@ test('LATER keeps long-dated open Tasks visible, nearest first, between NEXT 7 D
   const later = window.locator('.agenda-section[data-section="later"]')
   const laterTitles = await later.locator('.agenda-heading').allTextContents()
   expect(laterTitles).toEqual(['Far', 'Far later'])
+
+  await app.close()
+})
+
+test('Close all handles multiple DONE Tasks in one Document, and DONE rows never show overdue', async ({ box }) => {
+  const workPath = join(box.workspace, 'Work.md')
+  const today = isoDay(0)
+  writeFileSync(
+    workPath,
+    [
+      '# DONE First finished',
+      `deadline:: ${isoDay(-3)}`,
+      'first body',
+      '',
+      '# DONE Second finished',
+      `deadline:: ${isoDay(-1)}`,
+      'second body',
+      ''
+    ].join('\n'),
+    'utf8'
+  )
+  const { app, window } = await open(box)
+
+  await openAgenda(window)
+  await expect(window.locator('#agenda-close-all')).toBeHidden()
+  await expect(window.locator('#reveal')).toHaveAttribute('data-reveal-context', 'agenda')
+  await expect(window.locator('#reveal')).toContainText('Tabs')
+  await expect(window.locator('#reveal')).toContainText('Back')
+
+  await window.keyboard.press('ArrowRight')
+  await expect(doneTab(window)).toHaveAttribute('aria-selected', 'true')
+  await expect(window.locator('#reveal')).toHaveAttribute('data-reveal-context', 'agenda-done')
+  await expect(window.locator('#reveal')).toContainText('Close')
+  await expect(window.locator('#agenda-close-all')).toBeVisible()
+
+  // Past deadlines on finished Tasks must never wear red overdue badges.
+  await expect(window.locator('.agenda-done-row')).toHaveCount(2)
+  await expect(window.locator('.agenda-done-row .agenda-overdue')).toHaveCount(0)
+
+  await window.locator('#agenda-close-all').click()
+  await expect(doneTab(window)).toHaveText('Done 0')
+  await expect(window.locator('#agenda-close-all')).toBeHidden()
+  await expect.poll(() => readFileSync(workPath, 'utf8'), FAST_POLL).toBe(
+    [
+      '# DONE First finished',
+      `deadline:: ${isoDay(-3)}`,
+      `closed:: ${today}`,
+      'first body',
+      '',
+      '# DONE Second finished',
+      `deadline:: ${isoDay(-1)}`,
+      `closed:: ${today}`,
+      'second body',
+      ''
+    ].join('\n')
+  )
+
+  await app.close()
+})
+
+test('closing via keyboard C on the currently open Document preserves undo history and updates the live editor', async ({ box }) => {
+  const today = isoDay(0)
+  const closedLabel = formatCalendarDayLabel(today)
+  if (closedLabel === null) throw new Error('today label should format')
+  writeFileSync(todayFile(box.workspace), '# DONE Ship patch\n\nnotes\n', 'utf8')
+
+  const { app, window } = await open(box)
+
+  // Make an edit in the open Document so undo history is non-empty.
+  await window.locator('#editor .cm-content').click()
+  await window.keyboard.press(`${mod}+ArrowDown`)
+  await window.keyboard.type('DRAFT_LINE')
+  await expect.poll(() => todayText(box), FAST_POLL).toContain('DRAFT_LINE')
+
+  await openAgenda(window)
+  await window.keyboard.press('ArrowRight')
+  await expect(window.locator('.agenda-done-row').filter({ hasText: 'Ship patch' })).toBeVisible()
+
+  // Close the active Done row with the keyboard shortcut C.
+  await window.keyboard.press('c')
+  await expect(doneTab(window)).toHaveText('Done 0')
+  await expect.poll(() => todayText(box), FAST_POLL).toContain(`closed:: ${today}`)
+
+  // Esc returns to the open Document with the Closed chip, no conflict banner,
+  // and the prior typed edit still undoable with ⌘Z.
+  await window.keyboard.press('Escape')
+  await expect(window.locator('#banner')).toBeHidden()
+  await expect(window.locator('#editor .closed-chip')).toHaveText(`Closed ${closedLabel}`)
+
+  await window.keyboard.press(`${mod}+z`)
+  await expect.poll(async () => (await editorText(window)).includes('DRAFT_LINE')).toBe(false)
+
+  await app.close()
+})
+
+test('keyboard Enter on the Done tab jumps to the selected Task, and stray closed:: on TODO stays raw', async ({ box }) => {
+  const closedIso = isoDay(0)
+  writeFileSync(
+    todayFile(box.workspace),
+    `# TODO Still open\nclosed:: ${closedIso}\n\n# DONE Jump target\n`,
+    'utf8'
+  )
+
+  const { app, window } = await open(box)
+
+  // A stray closed:: on a TODO heading stays raw (no misleading Closed chip).
+  await expect(window.locator('#editor .closed-chip')).toHaveCount(0)
+  await expect(closedLine(window)).toBeVisible()
+
+  await openAgenda(window)
+  await window.keyboard.press('ArrowRight')
+  await expect(window.locator('.agenda-done-row.agenda-row-selected')).toContainText('Jump target')
+
+  await window.keyboard.press('Enter')
+  await expect(window.locator('#agenda-view')).toBeHidden()
+  await expect(window.locator('#editor')).toContainText('Jump target')
 
   await app.close()
 })

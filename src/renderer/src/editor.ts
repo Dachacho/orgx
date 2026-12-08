@@ -313,13 +313,29 @@ export function createOutlineEditor(options: OutlineEditorOptions): OutlineEdito
     snapshot: () => snapshotState(view.state),
     text: () => view.state.doc.toString(),
     replaceDoc: (text: string) => {
-      const current = view.state.doc
-      if (current.toString() === text) return
+      const current = view.state.doc.toString()
+      if (current === text) return
 
-      const head = Math.min(view.state.selection.main.head, text.length)
+      // Apply only the changed span so CodeMirror maps selection and keeps
+      // unrelated undo history intact when a property line is inserted above.
+      let start = 0
+      const shared = Math.min(current.length, text.length)
+      while (start < shared && current.charCodeAt(start) === text.charCodeAt(start)) {
+        start += 1
+      }
+      let oldEnd = current.length
+      let newEnd = text.length
+      while (
+        oldEnd > start &&
+        newEnd > start &&
+        current.charCodeAt(oldEnd - 1) === text.charCodeAt(newEnd - 1)
+      ) {
+        oldEnd -= 1
+        newEnd -= 1
+      }
+
       view.dispatch({
-        changes: { from: 0, to: current.length, insert: text },
-        selection: { anchor: head },
+        changes: { from: start, to: oldEnd, insert: text.slice(start, newEnd) },
         scrollIntoView: true,
         annotations: Transaction.addToHistory.of(false)
       })

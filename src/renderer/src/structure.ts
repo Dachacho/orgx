@@ -1,11 +1,8 @@
 import { outlineHeadings, type OutlineHeading } from '../../shared/markdown'
+import { applyTextEdits, type TextEdit } from '../../shared/properties'
 
 /** One replacement of a range in the old buffer. Positions are in the old buffer. */
-export interface StructuralEdit {
-  from: number
-  to: number
-  insert: string
-}
+export type StructuralEdit = TextEdit
 
 export type StructuralResult =
   | {
@@ -164,17 +161,7 @@ function readSegments(outline: Outline): Segments {
 
 /** Apply the edits to a buffer. The edits must not overlap. */
 export function applyEdits(source: string, edits: readonly StructuralEdit[]): string {
-  const sorted = [...edits].sort((left, right) => left.from - right.from || left.to - right.to)
-  let result = ''
-  let cursor = 0
-
-  for (const edit of sorted) {
-    if (edit.from < cursor) throw new Error('overlapping edits')
-    result += source.slice(cursor, edit.from) + edit.insert
-    cursor = edit.to
-  }
-
-  return result + source.slice(cursor)
+  return applyTextEdits(source, edits)
 }
 
 /**

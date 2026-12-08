@@ -114,6 +114,7 @@ describe('navigation payloads across IPC', () => {
     expect(parseSwitcherRecords([row])).toEqual([row])
     expect(() => parseSwitcherRecords([{ ...row, kind: 'tag' }])).toThrow(/kind/)
     expect(() => parseSwitcherRecords([{ ...row, state: 'DOING' }])).toThrow(/state/)
+    expect(() => parseSwitcherRecords([{ ...row, closed: 5 }])).toThrow(/closed/)
   })
 
   it('parses search hits with their snippet positions', () => {
