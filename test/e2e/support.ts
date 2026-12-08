@@ -16,6 +16,12 @@ export interface HarnessOptions {
   /** Conflict-timing tests opt back into the production 500 ms debounce. */
   saveDebounceMs?: number
   undoSaveDelayMs?: number
+  /**
+   * A brand-new install with no remembered Workspace. Most tests want the
+   * opposite: a returning user whose Workspace already has its welcome behind
+   * it, so the fixture stays exactly the Documents the test seeded.
+   */
+  firstRun?: boolean
 }
 
 export interface Harness {
@@ -30,11 +36,20 @@ export interface Harness {
 export function harness(options: HarnessOptions = {}): Harness {
   const root = mkdtempSync(join(tmpdir(), 'orgx-e2e-'))
   const workspace = join(root, 'workspace')
+  const userData = join(root, 'user-data')
   mkdirSync(workspace)
+
+  // No remembered `workspacePath`, so the picker still runs on a cold launch,
+  // but this Workspace is already welcomed: the fixture is a returning user.
+  if (options.firstRun !== true) {
+    mkdirSync(userData, { recursive: true })
+    writeFileSync(join(userData, 'config.json'), JSON.stringify({ welcomedWorkspaces: [workspace] }))
+  }
+
   return {
     root,
     workspace,
-    userData: join(root, 'user-data'),
+    userData,
     pickLog: join(root, 'pick.log'),
     saveDebounceMs: options.saveDebounceMs ?? FAST_TIMER_MS,
     undoSaveDelayMs: options.undoSaveDelayMs ?? FAST_TIMER_MS
@@ -46,10 +61,11 @@ export function harness(options: HarnessOptions = {}): Harness {
  * creates one per test even with `fullyParallel`, so no spec needs a module
  * level list shared by workers.
  */
-export const test = base.extend<{ box: Harness; timings: HarnessOptions }>({
+export const test = base.extend<{ box: Harness; timings: HarnessOptions; firstRun: boolean }>({
   timings: [{}, { option: true }],
-  box: async ({ timings }, use) => {
-    const box = harness(timings)
+  firstRun: [false, { option: true }],
+  box: async ({ timings, firstRun }, use) => {
+    const box = harness({ ...timings, firstRun })
     try {
       await use(box)
     } finally {

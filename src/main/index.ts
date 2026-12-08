@@ -19,6 +19,7 @@ import {
 } from './session'
 import { writeStartupLog } from './startup'
 import { createUndoStore } from './undo-store'
+import { ensureWelcomeDocument } from './welcome'
 import { createConfigStore } from './workspace'
 import { createWorkspaceIndex, type WorkspaceIndex } from './workspace-index'
 import { resolveSaveTimings } from '../shared/save-timings'
@@ -295,6 +296,10 @@ void app.whenReady().then(async () => {
     workspace = picked
     configStore.write(workspace)
   }
+
+  // A cold launch is the only first run: an existing Workspace reopening after
+  // an upgrade is a returning user and keeps exactly the files it had.
+  ensureWelcomeDocument(configStore, workspace, { firstLaunch: stored.kind === 'cold' })
 
   opened = openWorkspace(workspace)
   settleOpened(opened)

@@ -19,6 +19,51 @@ export interface ConfigStore {
   read(): string | null
   write(workspacePath: string): void
   clear(): void
+  /** True once the Workspace has been offered the first-run welcome. */
+  isWelcomed(workspacePath: string): boolean
+  markWelcomed(workspacePath: string): void
+}
+
+/** The part of config.json this module owns, read from untrusted JSON. */
+interface RawConfig {
+  workspacePath: string | null
+  welcomedWorkspaces: string[]
+}
+
+function readRaw(configFile: string): RawConfig {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(readFileSync(configFile, 'utf8'))
+  } catch {
+    return { workspacePath: null, welcomedWorkspaces: [] }
+  }
+
+  if (typeof parsed !== 'object' || parsed === null) {
+    return { workspacePath: null, welcomedWorkspaces: [] }
+  }
+
+  const record = parsed as Record<string, unknown>
+  const workspacePath =
+    typeof record.workspacePath === 'string' && record.workspacePath.length > 0
+      ? record.workspacePath
+      : null
+  const welcomedWorkspaces = Array.isArray(record.welcomedWorkspaces)
+    ? record.welcomedWorkspaces.filter((path): path is string => typeof path === 'string')
+    : []
+
+  return { workspacePath, welcomedWorkspaces }
+}
+
+function writeRaw(configFile: string, raw: RawConfig): void {
+  mkdirSync(dirname(configFile), { recursive: true })
+
+  const payload: Record<string, unknown> = {}
+  if (raw.workspacePath !== null) payload.workspacePath = raw.workspacePath
+  if (raw.welcomedWorkspaces.length > 0) {
+    payload.welcomedWorkspaces = [...new Set(raw.welcomedWorkspaces)]
+  }
+
+  writeFileSync(configFile, `${JSON.stringify(payload, null, 2)}\n`, 'utf8')
 }
 
 /**
@@ -28,22 +73,25 @@ export interface ConfigStore {
 export function createConfigStore(configFile: string): ConfigStore {
   return {
     read() {
-      try {
-        const parsed: unknown = JSON.parse(readFileSync(configFile, 'utf8'))
-        if (typeof parsed !== 'object' || parsed === null) return null
-        if (!('workspacePath' in parsed)) return null
-        const workspacePath = parsed.workspacePath
-        return typeof workspacePath === 'string' && workspacePath.length > 0 ? workspacePath : null
-      } catch {
-        return null
-      }
+      return readRaw(configFile).workspacePath
     },
     write(workspacePath) {
-      mkdirSync(dirname(configFile), { recursive: true })
-      writeFileSync(configFile, `${JSON.stringify({ workspacePath }, null, 2)}\n`, 'utf8')
+      // Keep the welcomed list: picking a Workspace again is not a first run.
+      writeRaw(configFile, { ...readRaw(configFile), workspacePath })
     },
     clear() {
       rmSync(configFile, { force: true })
+    },
+    isWelcomed(workspacePath) {
+      return readRaw(configFile).welcomedWorkspaces.includes(workspacePath)
+    },
+    markWelcomed(workspacePath) {
+      const raw = readRaw(configFile)
+      if (raw.welcomedWorkspaces.includes(workspacePath)) return
+      writeRaw(configFile, {
+        ...raw,
+        welcomedWorkspaces: [...raw.welcomedWorkspaces, workspacePath]
+      })
     }
   }
 }

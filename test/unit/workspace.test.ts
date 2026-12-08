@@ -91,4 +91,29 @@ describe('createConfigStore', () => {
     store.clear()
     expect(store.read()).toBeNull()
   })
+
+  it('remembers which Workspaces have already been welcomed', () => {
+    const store = createConfigStore(configFile())
+
+    expect(store.isWelcomed('/tmp/notes')).toBe(false)
+    store.markWelcomed('/tmp/notes')
+
+    expect(store.isWelcomed('/tmp/notes')).toBe(true)
+    expect(store.isWelcomed('/tmp/other')).toBe(false)
+    expect(createConfigStore(configFile()).isWelcomed('/tmp/notes')).toBe(true)
+  })
+
+  it('keeps the remembered workspace and the welcomed list together', () => {
+    const store = createConfigStore(configFile())
+    store.markWelcomed('/tmp/old')
+    store.write('/tmp/notes')
+
+    expect(store.read()).toBe('/tmp/notes')
+    expect(store.isWelcomed('/tmp/old')).toBe(true)
+    const raw = JSON.parse(readFileSync(configFile(), 'utf8')) as Record<string, unknown>
+    expect(raw).toEqual({
+      workspacePath: '/tmp/notes',
+      welcomedWorkspaces: ['/tmp/old']
+    })
+  })
 })
