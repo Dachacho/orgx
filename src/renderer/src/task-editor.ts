@@ -34,6 +34,7 @@ import { outlineOf } from './outline'
 import { nodeIndexAt } from './structure'
 import {
   backspacePastProperties,
+  deletePastProperties,
   enterPastProperties,
   readNodeClosed,
   readNodeDeadline,
@@ -383,6 +384,10 @@ class DeadlineInputWidget extends WidgetType {
     input.addEventListener('keydown', (event) => {
       event.stopPropagation()
 
+      // An IME confirmation is not a commit: `Enter`/`Escape` still belong to
+      // the composition, so the partial candidate must not settle the date.
+      if (event.isComposing || event.keyCode === 229) return
+
       if (event.key === 'Enter') {
         event.preventDefault()
         if (settled) return
@@ -688,6 +693,25 @@ export function taskKeymap(notice: Notice): KeyBinding[] {
                 annotations: isolateHistory.of('full')
               }
             : {}),
+          selection: { anchor: result.selection },
+          scrollIntoView: true
+        })
+        return true
+      }
+    },
+    {
+      // Delete at the end of the heading or a visible property steps over a
+      // collapsed `deadline::`/`closed::` line instead of expanding the atomic
+      // range and silently deleting it.
+      key: 'Delete',
+      run: (view) => {
+        const selection = view.state.selection.main
+        if (!selection.empty) return false
+
+        const result = deletePastProperties(view.state.doc.toString(), selection.head)
+        if (result === null) return false
+
+        view.dispatch({
           selection: { anchor: result.selection },
           scrollIntoView: true
         })
