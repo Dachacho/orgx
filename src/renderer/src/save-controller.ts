@@ -358,6 +358,10 @@ export function createSaveController(options: SaveControllerOptions): SaveContro
           epoch += 1
           adopt(flushed)
           dirty = false
+          // The conflict copy (or a clean write) is now on disk. Clearing the
+          // conflict makes the second close hook (`pagehide` after
+          // `beforeunload`) a no-op instead of a redundant sync IPC.
+          conflict = null
         }
       } catch {
         // The window is going away; a failed synchronous write cannot be
@@ -410,8 +414,11 @@ export function createSaveController(options: SaveControllerOptions): SaveContro
       if (!disk.exists) {
         // The file is gone. Adopting the empty read would replace the only
         // remaining copy of these words with nothing, so keep the buffer, keep
-        // the banner up, and say what to do instead.
+        // the banner up, and say what to do instead. If a "changed on disk"
+        // banner was already showing, switch it to the removal wording now.
         dirty = true
+        conflict = { disk }
+        options.onConflict(conflict)
         options.onState({ kind: 'error', reason: REMOVED_REASON })
         return
       }

@@ -283,6 +283,24 @@ describe('createSaveController', () => {
     expect(saveApi.flushWrite).toHaveBeenCalledWith(PATH, 'unsaved mine', INITIAL)
   })
 
+  it('clears the conflict on the close flush so the second close hook writes nothing', async () => {
+    const saveApi = api({ readDocument: vi.fn(async () => snapshot('outside', 'h2')) })
+    const test = harness(saveApi, 'unsaved mine')
+
+    test.controller.touch()
+    await test.controller.checkExternal()
+    expect(test.controller.isConflicted()).toBe(true)
+
+    test.controller.flushSync()
+    expect(saveApi.flushWrite).toHaveBeenCalledTimes(1)
+    expect(test.controller.isConflicted()).toBe(false)
+
+    // `beforeunload` then `pagehide`: the conflict copy is already written, so
+    // the second hook must not send another synchronous write.
+    test.controller.flushSync()
+    expect(saveApi.flushWrite).toHaveBeenCalledTimes(1)
+  })
+
   it('adopts a stamp written by another view, so the next save is not a conflict', async () => {
     vi.useFakeTimers()
     const saveApi = api()
@@ -390,6 +408,27 @@ describe('reloadFromDisk', () => {
     expect(test.controller.isDirty()).toBe(false)
     expect(test.controller.isConflicted()).toBe(false)
     expect(test.states.at(-1)).toEqual({ kind: 'saved' })
+  })
+
+  it('switches the banner from changed to removed when the file disappears after a conflict', async () => {
+    const readDocument = vi
+      .fn<SaveApi['readDocument']>()
+      .mockResolvedValueOnce(snapshot('outside', 'h2'))
+      .mockResolvedValueOnce(ABSENT)
+    const test = harness(api({ readDocument }), 'mine')
+
+    test.controller.touch()
+    await test.controller.checkExternal()
+    expect(test.controller.isConflicted()).toBe(true)
+    expect(test.conflicts.at(-1)?.disk.exists).toBe(true)
+
+    await test.controller.reloadFromDisk()
+
+    // The banner must not keep offering Reload for a file that is now gone.
+    expect(test.reloads).toEqual([])
+    expect(test.controller.isConflicted()).toBe(true)
+    expect(test.conflicts.at(-1)?.disk.exists).toBe(false)
+    expect(test.states.at(-1)).toEqual({ kind: 'error', reason: REMOVED_REASON })
   })
 })
 

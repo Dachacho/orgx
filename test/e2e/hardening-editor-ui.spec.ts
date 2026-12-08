@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test'
-import { writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   test,
@@ -7,6 +7,7 @@ import {
   open,
   readTextOrEmpty,
   todayFile,
+  typeInEditor,
   type Harness
 } from './support'
 
@@ -26,23 +27,16 @@ import {
 
 test.describe('hidden property guards', () => {
   const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
-  const expect = test.expect
-
-  type Page = import('@playwright/test').Page
-  type Harness = import('./support').Harness
 
   async function start(
     box: Harness,
     source: string
-  ): Promise<Awaited<ReturnType<typeof import('./support').open>>> {
-    const { open, todayFile } = await import('./support')
-    const { writeFileSync } = await import('node:fs')
+  ): Promise<Awaited<ReturnType<typeof open>>> {
     writeFileSync(todayFile(box.workspace), source, 'utf8')
     return open(box)
   }
 
   async function text(box: Harness): Promise<string> {
-    const { readTextOrEmpty, todayFile } = await import('./support')
     return readTextOrEmpty(todayFile(box.workspace))
   }
 
@@ -64,7 +58,6 @@ test.describe('hidden property guards', () => {
   test('Delete at a heading end steps over a collapsed deadline instead of deleting it', async ({
     box
   }) => {
-    const { FAST_POLL } = await import('./support')
     const source = '## TODO Renew\ndeadline:: 2026-12-08\nbody\n'
     const { app, window } = await start(box, source)
 
@@ -88,7 +81,6 @@ test.describe('hidden property guards', () => {
   test('Delete at a heading end steps over a collapsed closed line instead of deleting it', async ({
     box
   }) => {
-    const { FAST_POLL } = await import('./support')
     const source = '## DONE Renew\nclosed:: 2026-12-08\nbody\n'
     const { app, window } = await start(box, source)
 
@@ -110,7 +102,6 @@ test.describe('hidden property guards', () => {
   test('Backspace at a visible property below a collapsed deadline never merges into it', async ({
     box
   }) => {
-    const { FAST_POLL } = await import('./support')
     const source = '## TODO Renew\ndeadline:: 2026-12-08\nid:: abc\nbody\n'
     const { app, window } = await start(box, source)
 
@@ -139,7 +130,6 @@ test.describe('hidden property guards', () => {
   test('an IME-composing Enter or Escape in the deadline input does not commit or cancel it', async ({
     box
   }) => {
-    const { FAST_POLL } = await import('./support')
     const source = '## TODO Renew\nbody\n'
     const { app, window } = await start(box, source)
 
@@ -334,19 +324,15 @@ test.describe('overlay keyboard safety', () => {
 test.describe('draft and title safety', () => {
   const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
 
-  async function markdownFiles(workspace: string): Promise<string[]> {
-    const { readdirSync } = await import('node:fs')
+  function markdownFiles(workspace: string): string[] {
     return readdirSync(workspace)
       .filter((name) => name.endsWith('.md'))
       .sort()
   }
 
   test('⌘⇧N then ⌘K then Esc leaves no empty Document behind', async ({ box }) => {
-    const { expect } = await import('@playwright/test')
-    const { open } = await import('./support')
-
     const { app, window } = await open(box)
-    const before = await markdownFiles(box.workspace)
+    const before = markdownFiles(box.workspace)
 
     await window.keyboard.press(`${mod}+Shift+n`)
     const title = window.locator('#doc-title')
@@ -360,45 +346,33 @@ test.describe('draft and title safety', () => {
 
     // Give a stray async commit a chance to land before asserting on disk.
     await window.waitForTimeout(300)
-    expect(await markdownFiles(box.workspace)).toEqual(before)
-    expect(await markdownFiles(box.workspace)).not.toContain('Untitled.md')
+    expect(markdownFiles(box.workspace)).toEqual(before)
+    expect(markdownFiles(box.workspace)).not.toContain('Untitled.md')
 
     await app.close()
   })
 
-  test('⌘⇧N then typing the body still creates the draft when focus leaves the Title', async ({ box }) => {
-    const { expect } = await import('@playwright/test')
-    const { open, typeInEditor, FAST_POLL } = await import('./support')
-    const { existsSync, readFileSync } = await import('node:fs')
-    const { join } = await import('node:path')
-
+  test('⌘⇧N then typing the body creates the draft automatically, with no data loss', async ({
+    box
+  }) => {
     const { app, window } = await open(box)
     const draftPath = join(box.workspace, 'Untitled.md')
 
     await window.keyboard.press(`${mod}+Shift+n`)
     await typeInEditor(window, 'draft body')
 
-    // The untouched, empty draft must stay uncommitted after the Title blurs.
-    expect(existsSync(draftPath)).toBe(false)
+    // The first body keystroke creates the file; focus never had to leave it.
+    await expect.poll(() => readTextOrEmpty(draftPath), FAST_POLL).toBe('draft body')
+    await expect(window.locator('#doc-title')).toHaveText('Untitled')
 
-    // Focus the Title, then leave it: the body is no longer empty, so the
-    // draft is created with that body.
-    await window.locator('#doc-title').click()
-    await expect(window.locator('#doc-title')).toBeFocused()
-    await window.locator('#editor .cm-content').click()
-
-    await expect.poll(() => existsSync(draftPath), FAST_POLL).toBe(true)
-    await expect.poll(() => readFileSync(draftPath, 'utf8'), FAST_POLL).toBe('draft body')
+    // More typing past the in-flight create is queued for the normal save too.
+    await typeInEditor(window, ' and more')
+    await expect.poll(() => readTextOrEmpty(draftPath), FAST_POLL).toBe('draft body and more')
 
     await app.close()
   })
 
   test('IME composition Enter and Escape do not commit or abandon the Inline Title', async ({ box }) => {
-    const { expect } = await import('@playwright/test')
-    const { open, FAST_POLL } = await import('./support')
-    const { existsSync } = await import('node:fs')
-    const { join } = await import('node:path')
-
     const { app, window } = await open(box)
     const title = window.locator('#doc-title')
 

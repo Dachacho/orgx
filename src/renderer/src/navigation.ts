@@ -33,6 +33,7 @@ import {
   formatCalendarDay,
   isDailyFilename,
   needsTitleProperty,
+  normalizeDisplayTitle,
   splitDocumentTitle,
   titleFromFilename
 } from '../../shared/filename'
@@ -275,6 +276,12 @@ export function createNavigator(options: NavigatorOptions): Navigator {
   let undo: UndoPersistence | null = null
   let applyingReload = false
   let switching = false
+  /**
+   * A draft's first body keystroke creates its file lazily. Every navigation
+   * waits for this before switching, so the typed body is already on disk and
+   * the committed path is the one the next Document replaces.
+   */
+  let draftCommitInFlight: Promise<boolean> | null = null
   let backlinkTimer: ReturnType<typeof setTimeout> | null = null
   let backlinkRequest = 0
   let agendaOpen = false
@@ -347,6 +354,9 @@ export function createNavigator(options: NavigatorOptions): Navigator {
 
   function createController(documentPath: string, stamp: DocumentStamp): void {
     save?.cancel()
+    // The old schedule must not fire after this Document is gone: its timer
+    // would write a stale snapshot under the new path's undo file.
+    undo?.cancel()
     save = createSaveController({
       api,
       documentPath,
@@ -369,6 +379,9 @@ export function createNavigator(options: NavigatorOptions): Navigator {
         if (current.documentPath !== null) {
           current = currentDocumentFrom(current.documentPath, split.title)
         }
+        // The reload replaces the history with fresh bytes; a pending undo
+        // debounce from before the reload would serialize the stale document.
+        undo?.cancel()
         applyingReload = true
         editor.resetDoc(split.body)
         applyingReload = false
@@ -493,7 +506,18 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     syncChrome()
   }
 
+  /** A draft is worth committing once either the Title or the body has words. */
+  function draftHasContent(): boolean {
+    return editor.text() !== '' || normalizeDisplayTitle(title.value()) !== ''
+  }
+
   async function flushCurrent(): Promise<boolean> {
+    // A lazy draft commit may still be writing the body. Finish it first so the
+    // flush that follows sees a real Document, not the empty draft shell.
+    if (draftCommitInFlight !== null) {
+      const committed = await draftCommitInFlight
+      if (!committed) return false
+    }
     if (current.draft) return true
     if (save === null) return true
 
@@ -523,7 +547,7 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     // the copy's snapshot over the original Document's undo file.
     undo?.cancel()
     current = currentDocumentFrom(savedPath, current.titleProperty)
-    undo = createUndoPersistence(api, savedPath, editor.snapshot)
+    undo = createUndoPersistence(api, savedPath, editor.snapshot, api.timings.undoSaveDelayMs)
     recordRecent(savedPath)
     await refreshDocuments()
     syncChrome()
@@ -554,6 +578,63 @@ export function createNavigator(options: NavigatorOptions): Navigator {
   }
 
   /**
+   * Create the draft's file on the first body keystroke. This is deliberately
+   * not `commitDraft`: the editor must never be reloaded here, because the
+   * person keeps typing while the IPC call is out. The file gets the buffer as
+   * it was when the write started; any newer characters are marked dirty on the
+   * fresh controller so the normal debounce writes them next.
+   */
+  async function commitDraftFromEdit(): Promise<boolean> {
+    const createdBody = editor.text()
+    const draftTitle = title.value()
+
+    try {
+      const result = await api.createDocument(draftTitle, createdBody)
+      if (!current.draft) return true
+
+      const stem = titleFromFilename(fileName(result.documentPath))
+      const titleProp = needsTitleProperty(result.title, stem) ? result.title : null
+      current = currentDocumentFrom(result.documentPath, titleProp)
+
+      // Show the committed Title without moving focus out of the editor.
+      title.show({
+        title: current.title,
+        isDaily: current.isDaily,
+        subtitle: current.isDaily ? dailySubtitle(current.title) : null
+      })
+      createController(result.documentPath, result.stamp)
+      // Persist undo for the first keystroke, and if the user typed past the
+      // captured bytes while `createDocument` was in flight, mark the buffer
+      // dirty immediately before awaiting `refreshDocuments()` so a close or
+      // navigation during the refresh cannot drop those characters.
+      undo?.touch()
+      if (editor.text() !== createdBody) {
+        save?.touch()
+      }
+      recordRecent(result.documentPath)
+
+      await refreshDocuments()
+      if (!title.isEditing()) {
+        syncChrome()
+      } else {
+        sidebar.render(documents, current.documentPath, prefs.recentDocuments)
+      }
+      return true
+    } catch (error) {
+      reveal.flash(`Could not create the Document — ${reasonOf(error)}`)
+      return false
+    }
+  }
+
+  /** Coalesce the first body keystroke into one in-flight draft creation. */
+  function startDraftCommit(): void {
+    if (draftCommitInFlight !== null) return
+    draftCommitInFlight = commitDraftFromEdit().finally(() => {
+      draftCommitInFlight = null
+    })
+  }
+
+  /**
    * The shared navigation body. `pushCurrent` is false only when the caller
    * already pushed a view (the Agenda) in place of the Document it leaves.
    */
@@ -565,26 +646,33 @@ export function createNavigator(options: NavigatorOptions): Navigator {
   ): Promise<void> {
     await title.settle()
 
-    if (current.draft) {
-      // Moving away from a draft commits it as an Untitled Document first.
-      const committed = await commitDraft('')
+    if (draftCommitInFlight !== null) {
+      const committed = await draftCommitInFlight
+      if (!committed) return
+    }
+
+    if (current.draft && draftHasContent()) {
+      // Moving away from a draft with words commits it as a Document first.
+      // An untouched draft (no Title, no body) is simply abandoned below.
+      const committed = await commitDraft(title.value())
       if (!committed) return
     }
 
     if (current.documentPath === documentPath) {
       if (position !== undefined) {
         let target = position
-        if (save?.isDirty() === true) {
-          // The Index's offsets were taken from bytes that unsaved edits have
-          // since moved. Resolve a Node against the live buffer; otherwise
-          // flush first so the disk the offsets came from is at least current.
-          const liveOffset =
-            node === undefined ? null : resolveLiveHeadingOffset(editor.text(), node)
-          if (liveOffset !== null) {
-            target = { caret: liveOffset }
-          } else if (!(await flushCurrent())) {
-            return
-          }
+        // The Index's offsets were taken from bytes that may have moved since,
+        // and the autosave debounce can finish while the switcher is open
+        // (`isDirty()` goes false while its rows keep the older offsets).
+        // Resolve a Node against the live buffer whenever we have one.
+        const liveOffset =
+          node === undefined ? null : resolveLiveHeadingOffset(editor.text(), node)
+        if (liveOffset !== null) {
+          target = { caret: liveOffset }
+        } else if (save?.isDirty() === true) {
+          // No heading to resolve against: flush first so the disk the offsets
+          // came from is at least current.
+          if (!(await flushCurrent())) return
         }
 
         if (pushCurrent) {
@@ -646,8 +734,13 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     // must not interleave between the guard above and the Agenda becoming open.
     switching = true
     try {
-      if (current.draft) {
-        const committed = await commitDraft('')
+      if (draftCommitInFlight !== null) {
+        const committed = await draftCommitInFlight
+        if (!committed) return
+      }
+
+      if (current.draft && draftHasContent()) {
+        const committed = await commitDraft(title.value())
         if (!committed) return
       }
 
@@ -658,10 +751,13 @@ export function createNavigator(options: NavigatorOptions): Navigator {
         return
       }
 
+      const beforeSize = backStack.size()
       const previous = captureForCurrent()
       if (previous !== null) backStack.push(previous)
 
-      agendaReturn.opened(previous !== null)
+      // A deduplicated push leaves the earlier entry untouched; recording
+      // `true` here would let leaving the Agenda pop someone else's Document.
+      agendaReturn.opened(backStack.size() > beforeSize)
       agendaOpen = true
       await refreshDocuments()
       const agenda = await loadAgenda()
@@ -675,7 +771,8 @@ export function createNavigator(options: NavigatorOptions): Navigator {
   async function closeAgenda(): Promise<void> {
     if (switching || !agendaOpen) return
     await title.settle()
-    if (switching) return
+    // Another switch may have finished while the Title settled.
+    if (switching || !agendaOpen) return
 
     switching = true
     try {
@@ -1070,20 +1167,22 @@ export function createNavigator(options: NavigatorOptions): Navigator {
       return
     }
 
-    await refreshDocuments()
-    // Another switch may have begun while the Index answered; do not leave the
-    // Agenda or replace the buffer under it.
-    if (switching) return
-
-    const existing = documents.find((document) => document.isDaily && document.title === day)
-
-    if (existing !== undefined) {
-      await navigate(existing.documentPath)
-      return
+    // Hold the switch across the Index read, then release it for the ordinary
+    // navigate/create path (which takes the lock itself). Without this, another
+    // switch could begin while the Index answers and replace the buffer under us.
+    let documentPath: string | null = null
+    switching = true
+    try {
+      await refreshDocuments()
+      const existing = documents.find((document) => document.isDaily && document.title === day)
+      if (existing !== undefined) documentPath = existing.documentPath
+      else if (workspaceDir !== '') documentPath = `${workspaceDir}${day}.md`
+    } finally {
+      switching = false
     }
 
-    if (workspaceDir !== '') {
-      await navigate(`${workspaceDir}${day}.md`)
+    if (documentPath !== null) {
+      await navigate(documentPath)
       return
     }
 
@@ -1093,6 +1192,10 @@ export function createNavigator(options: NavigatorOptions): Navigator {
   async function createDraft(): Promise<void> {
     if (switching) return
     await title.settle()
+    if (draftCommitInFlight !== null) {
+      const committed = await draftCommitInFlight
+      if (!committed) return
+    }
     if (switching) return
     leaveAgendaView()
     if (current.draft) {
@@ -1148,6 +1251,10 @@ export function createNavigator(options: NavigatorOptions): Navigator {
   }
 
   async function commitTitle(titleText: string): Promise<TitleCommitResult> {
+    if (draftCommitInFlight !== null) {
+      const committed = await draftCommitInFlight
+      if (!committed) return 'refused'
+    }
     if (current.draft) return (await commitDraft(titleText)) ? 'ok' : 'refused'
     if (current.documentPath === null) return 'refused'
     if (current.isDaily) {
@@ -1210,6 +1317,18 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     // another navigation start while this one is mid-flight and pop twice.
     switching = true
     try {
+      if (draftCommitInFlight !== null) {
+        const committed = await draftCommitInFlight
+        if (!committed) return
+      }
+
+      // Typed body text must never be lost on Esc/⌘[: commit the draft first.
+      // An untouched draft (or one the Title's Esc already reverted) has no
+      // content and is simply abandoned.
+      if (current.draft && draftHasContent()) {
+        if (!(await commitDraft(title.value()))) return
+      }
+
       if (!current.draft && !(await flushCurrent())) return
 
       const entry = backStack.pop()
@@ -1281,9 +1400,14 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     currentDocumentPath: () => current.documentPath,
     currentTitle: () => current.title,
     noteEdit: () => {
-      if (applyingReload) return
+      if (applyingReload || switching) return
       save?.touch()
       undo?.touch()
+      // The first body keystroke in a draft turns it into a real Document
+      // without a Title commit ever firing (the Title blurred while empty).
+      if (current.draft && editor.text() !== '' && !title.isEditing()) {
+        startDraftCommit()
+      }
     },
     reloadFromDisk: async () => {
       await save?.reloadFromDisk()

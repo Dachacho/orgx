@@ -176,6 +176,14 @@ export class InlineTitle {
    * blur already started the commit; this waits for it instead of racing it.
    */
   async settle(): Promise<void> {
+    // An untouched draft (no Title, no body) is not a Document yet. Settling
+    // it must not force `Untitled.md` into existence: `⌘⇧N` → `⌘⇧A` or a
+    // sidebar click is leaving the draft, not creating it. Typing the body or
+    // pressing Enter in the Title still commits through their own paths.
+    if (this.draft && this.titleIsEmpty() && this.bodyIsEmpty()) {
+      this.editing = false
+      return
+    }
     if (this.editing && !this.committing && this.pendingCommit === null) {
       this.requestCommit()
     }

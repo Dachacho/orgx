@@ -134,6 +134,59 @@ async function stallWrites(app: ElectronApplication): Promise<void> {
   })
 }
 
+/**
+ * Delay the write itself, not just its reply: the disk stays on the old bytes
+ * while the renderer believes a save is in flight. That is the window in which
+ * the switcher can capture Index offsets that are stale by the time it opens.
+ */
+async function delayWriting(app: ElectronApplication, delayMs: number): Promise<void> {
+  await app.evaluate(
+    ({ ipcMain }, delay) => {
+      const nodeProcess = process as unknown as {
+        getBuiltinModule: (id: string) => unknown
+      }
+      const fs = nodeProcess.getBuiltinModule('node:fs') as typeof import('node:fs')
+      const crypto = nodeProcess.getBuiltinModule('node:crypto') as typeof import('node:crypto')
+      const state = globalThis as unknown as { __orgxWriteLanded?: boolean }
+      state.__orgxWriteLanded = false
+
+      ipcMain.removeHandler('doc:write')
+      ipcMain.handle(
+        'doc:write',
+        async (_event, documentPath: string, text: string) => {
+          await new Promise((resolve) => setTimeout(resolve, delay))
+          fs.writeFileSync(documentPath, text, 'utf8')
+          state.__orgxWriteLanded = true
+          const hash = crypto.createHash('sha256').update(text, 'utf8').digest('hex')
+          return {
+            kind: 'saved',
+            documentPath,
+            text,
+            exists: true,
+            mtimeMs: Date.now(),
+            hash
+          }
+        }
+      )
+    },
+    delayMs
+  )
+}
+
+/** Wait until the delayed write has reached disk and its reply is on the way. */
+async function waitForWriteLanded(app: ElectronApplication): Promise<void> {
+  await expect
+    .poll(
+      () =>
+        app.evaluate(
+          () =>
+            (globalThis as unknown as { __orgxWriteLanded?: boolean }).__orgxWriteLanded === true
+        ),
+      FAST_POLL
+    )
+    .toBe(true)
+}
+
 function seed(box: Harness, name: string, text: string): string {
   const path = join(box.workspace, name)
   writeFileSync(path, text, 'utf8')
@@ -425,6 +478,107 @@ test('a dirty same-Document Node jump lands on the live heading, not the stale o
   await expect(window.locator('#doc-title')).toHaveText(dailyTitle(box))
   await expect.poll(() => caretLine(window)).toBe('## Target')
   expect(readFileSync(today, 'utf8')).toBe('# Alpha\nalpha body\n\n## Target\ntarget body\n')
+
+  await app.close()
+})
+
+test.describe('a draft typed in must never be lost', () => {
+  test('⌘⇧N → ⌘K → Esc → typing the body creates Untitled.md and keeps later keystrokes', async ({
+    box
+  }) => {
+    const { app, window } = await open(box)
+    const draftPath = join(box.workspace, 'Untitled.md')
+
+    await window.keyboard.press(`${mod}+Shift+n`)
+    await expect(window.locator('#doc-title')).toBeFocused()
+
+    await window.keyboard.press(`${mod}+k`)
+    await expect(window.locator('.overlay-input')).toBeFocused()
+    await window.keyboard.press('Escape')
+    await expect(window.locator('.overlay')).toHaveCount(0)
+
+    await typeInEditor(window, 'body after overlay')
+    await expect.poll(() => readTextOrEmpty(draftPath), FAST_POLL).toBe('body after overlay')
+
+    // Typing that races the lazy create is still queued for the normal save.
+    await typeInEditor(window, ' plus more')
+    await expect.poll(() => readTextOrEmpty(draftPath), FAST_POLL).toBe(
+      'body after overlay plus more'
+    )
+
+    await app.close()
+  })
+
+  test('⌘⇧N → ⌘⇧A leaves no empty Untitled.md and returns to the previous Document', async ({
+    box
+  }) => {
+    seed(box, 'Alpha.md', '# Alpha\nalpha body\n')
+    const { app, window } = await open(box)
+
+    await window.keyboard.press(`${mod}+Shift+n`)
+    await expect(window.locator('#doc-title')).toBeFocused()
+
+    await window.keyboard.press(`${mod}+Shift+a`)
+    await expect(window.locator('#agenda-view')).toBeVisible()
+
+    await window.keyboard.press('Escape')
+    await expect(window.locator('#agenda-view')).toBeHidden()
+    await expect(window.locator('#doc-title')).toHaveText(dailyTitle(box))
+
+    // No stray async commit may create the empty draft after the fact.
+    await window.waitForTimeout(300)
+    expect(existsSync(join(box.workspace, 'Untitled.md'))).toBe(false)
+
+    await app.close()
+  })
+
+  test('⌘⇧N → clicking a sidebar Document leaves no empty Untitled.md', async ({ box }) => {
+    seed(box, 'Alpha.md', '# Alpha\nalpha body\n')
+    const { app, window } = await open(box)
+
+    await window.keyboard.press(`${mod}+Shift+n`)
+    await expect(window.locator('#doc-title')).toBeFocused()
+
+    await openSidebar(window)
+    await sidebarRow(window, 'Alpha').click()
+    await expect(window.locator('#doc-title')).toHaveText('Alpha')
+
+    await window.waitForTimeout(300)
+    expect(existsSync(join(box.workspace, 'Untitled.md'))).toBe(false)
+
+    await app.close()
+  })
+})
+
+test('a same-Document jump whose autosave lands while ⌘K is open still uses the live heading', async ({
+  box
+}) => {
+  seed(box, dailyTitle(box) + '.md', '# Alpha\nalpha body\n\n## Target\ntarget body\n')
+  const { app, window } = await open(box)
+
+  // The write waits, so the Index (and the switcher) captures the pre-edit
+  // offsets while the save is in flight.
+  await delayWriting(app, 700)
+
+  await window.locator('#editor .cm-content').click()
+  await window.keyboard.press(`${mod}+ArrowUp`)
+  await window.keyboard.press('Enter')
+  await expect.poll(() => editorText(window)).toContain('\n# Alpha')
+
+  await window.keyboard.press(`${mod}+k`)
+  await expect(window.locator('.overlay-input')).toBeFocused()
+
+  // Let the save finish while the switcher is open: `isDirty()` is now false,
+  // but the captured rows still point at the old offsets.
+  await waitForWriteLanded(app)
+
+  await window.locator('.overlay-input').fill('Target')
+  await expect(window.locator('.overlay-row').filter({ hasText: 'Target' }).first()).toBeVisible()
+  await window.keyboard.press('Enter')
+
+  await expect(window.locator('#doc-title')).toHaveText(dailyTitle(box))
+  await expect.poll(() => caretLine(window)).toBe('## Target')
+  expect(readTextOrEmpty(join(box.workspace, dailyTitle(box) + '.md'))).toContain('\n# Alpha')
 
   await app.close()
 })

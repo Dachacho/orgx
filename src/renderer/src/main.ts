@@ -73,17 +73,17 @@ async function start(): Promise<void> {
     if (noticeElement.hidden) return
     noticeElement.hidden = true
     noticeElement.textContent = ''
-    noticeElement.removeEventListener('click', dismissNotice)
+    window.removeEventListener('click', dismissNotice, true)
     window.removeEventListener('keydown', dismissNotice, true)
-    window.removeEventListener('pointerdown', dismissNotice, true)
   }
 
   if (launch.notice !== null) {
     noticeElement.textContent = launch.notice
     noticeElement.hidden = false
-    noticeElement.addEventListener('click', dismissNotice)
+    // Dismiss on the completed click, not on pointerdown: hiding the notice
+    // mid-click would shift the topbar between press and release.
+    window.addEventListener('click', dismissNotice, true)
     window.addEventListener('keydown', dismissNotice, true)
-    window.addEventListener('pointerdown', dismissNotice, true)
   }
 
   const [state, prefs] = await Promise.all([
