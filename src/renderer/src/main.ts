@@ -64,9 +64,26 @@ async function start(): Promise<void> {
   const api = bridge()
   const launch = await api.launch()
 
+  /**
+   * The launch notice explains a one-off recovery (for example, a moved
+   * Workspace). Keep it up until the person acts, then drop it so a recovered
+   * session does not carry the warning forever.
+   */
+  function dismissNotice(): void {
+    if (noticeElement.hidden) return
+    noticeElement.hidden = true
+    noticeElement.textContent = ''
+    noticeElement.removeEventListener('click', dismissNotice)
+    window.removeEventListener('keydown', dismissNotice, true)
+    window.removeEventListener('pointerdown', dismissNotice, true)
+  }
+
   if (launch.notice !== null) {
     noticeElement.textContent = launch.notice
     noticeElement.hidden = false
+    noticeElement.addEventListener('click', dismissNotice)
+    window.addEventListener('keydown', dismissNotice, true)
+    window.addEventListener('pointerdown', dismissNotice, true)
   }
 
   const [state, prefs] = await Promise.all([
@@ -220,6 +237,10 @@ async function start(): Promise<void> {
   }
 
   window.addEventListener('keydown', (event) => {
+    // An IME owns its keys: Escape dismisses its candidate window, and Enter or
+    // arrows pick a candidate. Acting on them here would also navigate Back.
+    if (event.isComposing || event.keyCode === 229) return
+
     const mod = isMac ? event.metaKey : event.ctrlKey
     const key = event.key.toLowerCase()
 
