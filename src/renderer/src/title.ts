@@ -54,12 +54,30 @@ export class InlineTitle {
       this.caretToEnd()
     })
 
-    this.element.addEventListener('blur', () => {
+    this.element.addEventListener('blur', (event) => {
       if (!this.editing) return
+
+      // Leaving an untouched draft (no Title, no body) must not create an
+      // empty `Untitled.md`. Focus entering an overlay is the common way here
+      // (`⌘⇧N` → `⌘K`), and closing that overlay has to leave no file behind.
+      if (
+        this.draft &&
+        this.titleIsEmpty() &&
+        (this.bodyIsEmpty() || this.focusMovedToOverlay(event))
+      ) {
+        // Keep the draft itself; only stop treating the Title as mid-edit.
+        this.editing = false
+        return
+      }
+
       this.requestCommit()
     })
 
     this.element.addEventListener('keydown', (event) => {
+      // An IME confirming a candidate fires Enter/Escape too; acting on it
+      // would commit or abandon a half-typed Title.
+      if (event.isComposing || event.keyCode === 229) return
+
       if (event.key === 'Enter' && !event.shiftKey) {
         event.preventDefault()
         event.stopPropagation()
@@ -194,6 +212,29 @@ export class InlineTitle {
     this.draft = false
     this.clearFilenameHint()
     if (clearError) this.clearError()
+  }
+
+  /** The Title field holds only whitespace. */
+  private titleIsEmpty(): boolean {
+    return normalizeDisplayTitle(this.element.textContent ?? '') === ''
+  }
+
+  /**
+   * The draft's editor body is still empty. A brand-new draft starts on an
+   * empty buffer, so the rendered lines are the honest state a blur sees.
+   */
+  private bodyIsEmpty(): boolean {
+    const content = this.element.ownerDocument.querySelector('#editor .cm-content')
+    return content === null || (content.textContent ?? '') === ''
+  }
+
+  /** The blur is handing focus to an open overlay (`⌘K`, `⌘F`, `⌘N`). */
+  private focusMovedToOverlay(event: FocusEvent): boolean {
+    const target = event.relatedTarget
+    if (target instanceof Element && target.closest('.overlay-root') !== null) return true
+
+    const active = this.element.ownerDocument.activeElement
+    return active instanceof Element && active.closest('.overlay-root') !== null
   }
 
   private subtitleElement(): HTMLElement | null {
