@@ -1,8 +1,8 @@
 import type { OrgxApi } from '../../shared/api'
+import { UNDO_SAVE_DELAY } from '../../shared/save-timings'
 import type { UndoSnapshot } from './undo-snapshot'
 
-/** How long edits can pile up before the undo snapshot is written. */
-export const UNDO_SAVE_DELAY = 300
+export { UNDO_SAVE_DELAY } from '../../shared/save-timings'
 
 export interface UndoPersistence {
   /** Mark the Document dirty; the snapshot is taken and written on a timer. */

@@ -1,5 +1,6 @@
 import { isNumberOrNull, isRecord, isStringOrNull } from './guards'
 import type { BacklinkRecord, LinkTargetRecord } from './links'
+import type { SaveTimings } from './save-timings'
 
 export type { BacklinkRecord, LinkTargetRecord } from './links'
 
@@ -106,6 +107,12 @@ export interface UiPrefs {
 }
 
 export interface OrgxApi {
+  /**
+   * The save and undo clocks this build runs with. Main hands a test build a
+   * faster set behind `!app.isPackaged`; a packaged build always gets the
+   * production defaults.
+   */
+  timings: SaveTimings
   launch(): Promise<LaunchState>
   bootstrap(): Promise<BootstrapState>
   /**

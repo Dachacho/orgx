@@ -1,8 +1,9 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
+import { writeFileSync } from 'node:fs'
 import {
-  cleanupBoxes,
+  test,
   editorText,
-  harness,
+  FAST_POLL,
   launch,
   open,
   readTextOrEmpty,
@@ -13,9 +14,6 @@ import {
 
 const SOURCE = '# Project\nintro line\n## Child\ndeep line\n# Second\nlast line\n'
 
-const boxes: Harness[] = []
-test.afterEach(() => cleanupBoxes(boxes))
-
 const markers = '#editor .cm-foldGutter .fold-marker:visible'
 
 function marker(window: Page, index: number) {
@@ -25,17 +23,17 @@ function marker(window: Page, index: number) {
 async function startDocument(
   box: Harness
 ): Promise<{ app: Awaited<ReturnType<typeof open>>['app']; window: Page }> {
-  const opened = await open(box)
-  await typeInEditor(opened.window, SOURCE)
-  await expect.poll(() => readTextOrEmpty(todayFile(box.workspace))).toBe(SOURCE)
-  return opened
+  writeFileSync(todayFile(box.workspace), SOURCE, 'utf8')
+  return open(box)
 }
 
-test('typing a heading or a body edits the Markdown buffer itself', async () => {
-  const box = harness()
-  boxes.push(box)
-
-  const { app, window } = await startDocument(box)
+test('typing a heading or a body edits the Markdown buffer itself', async ({ box }) => {
+  // This one test really types, so the keystroke path stays covered.
+  const { app, window } = await open(box)
+  await typeInEditor(window, SOURCE)
+  await expect
+    .poll(() => readTextOrEmpty(todayFile(box.workspace)), FAST_POLL)
+    .toBe(SOURCE)
 
   expect(await editorText(window)).toContain('# Project')
   expect(await editorText(window)).toContain('deep line')
@@ -46,10 +44,7 @@ test('typing a heading or a body edits the Markdown buffer itself', async () => 
   await app.close()
 })
 
-test('a heading has a fold marker, folding hides its subtree and unfolding restores it', async () => {
-  const box = harness()
-  boxes.push(box)
-
+test('a heading has a fold marker, folding hides its subtree and unfolding restores it', async ({ box }) => {
   const { app, window } = await startDocument(box)
 
   // Project (body + child), Child (body) and Second (body) all have subtrees.
@@ -78,13 +73,12 @@ test('a heading has a fold marker, folding hides its subtree and unfolding resto
   await app.close()
 })
 
-test('the last Node folds with the caret at the end of the document', async () => {
-  const box = harness()
-  boxes.push(box)
-
+test('the last Node folds with the caret at the end of the document', async ({ box }) => {
   const { app, window } = await startDocument(box)
 
-  // typeInEditor leaves the caret on the empty line after the final newline.
+  // Put the caret on the empty line after the final newline.
+  await window.locator('#editor .cm-content').click()
+  await window.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End')
   await window.keyboard.press('Alt+ArrowLeft')
   await expect.poll(() => editorText(window)).not.toContain('last line')
   expect(await editorText(window)).toContain('deep line')
@@ -95,10 +89,7 @@ test('the last Node folds with the caret at the end of the document', async () =
   await app.close()
 })
 
-test('Alt+Left folds and Alt+Right unfolds the current subtree, caret included', async () => {
-  const box = harness()
-  boxes.push(box)
-
+test('Alt+Left folds and Alt+Right unfolds the current subtree, caret included', async ({ box }) => {
   const { app, window } = await startDocument(box)
 
   await window.locator('#editor .cm-line', { hasText: 'deep line' }).click()
@@ -114,20 +105,16 @@ test('Alt+Left folds and Alt+Right unfolds the current subtree, caret included',
   // The caret comes back to where it was inside, so typing lands there.
   await window.keyboard.type('!')
   await expect
-    .poll(() => readTextOrEmpty(todayFile(box.workspace)))
+    .poll(() => readTextOrEmpty(todayFile(box.workspace)), FAST_POLL)
     .toContain('deep line!')
 
   await app.close()
 })
 
-test('a caret on the blank line under a Node still folds that Node', async () => {
-  const box = harness()
-  boxes.push(box)
-
+test('a caret on the blank line under a Node still folds that Node', async ({ box }) => {
   const source = '# Project\nintro line\n\n# Second\nlast line\n'
+  writeFileSync(todayFile(box.workspace), source, 'utf8')
   const { app, window } = await open(box)
-  await typeInEditor(window, source)
-  await expect.poll(() => readTextOrEmpty(todayFile(box.workspace))).toBe(source)
 
   await window.locator('#editor .cm-line', { hasText: 'intro line' }).click()
   await window.keyboard.press('End')
@@ -143,10 +130,7 @@ test('a caret on the blank line under a Node still folds that Node', async () =>
   await app.close()
 })
 
-test('nested folds survive their parent folding and unfolding', async () => {
-  const box = harness()
-  boxes.push(box)
-
+test('nested folds survive their parent folding and unfolding', async ({ box }) => {
   const { app, window } = await startDocument(box)
 
   await window.locator('#editor .cm-line', { hasText: 'deep line' }).click()
@@ -173,10 +157,7 @@ test('nested folds survive their parent folding and unfolding', async () => {
   await app.close()
 })
 
-test('a fold does not survive a relaunch, because it was never in the file', async () => {
-  const box = harness()
-  boxes.push(box)
-
+test('a fold does not survive a relaunch, because it was never in the file', async ({ box }) => {
   const first = await startDocument(box)
   await marker(first.window, 0).click()
   await expect.poll(() => editorText(first.window)).not.toContain('deep line')
@@ -188,10 +169,7 @@ test('a fold does not survive a relaunch, because it was never in the file', asy
   await second.app.close()
 })
 
-test('the reveal line exists before the app is ready and cannot be dismissed', async () => {
-  const box = harness()
-  boxes.push(box)
-
+test('the reveal line exists before the app is ready and cannot be dismissed', async ({ box }) => {
   const app = await launch(box)
   const window = await app.firstWindow()
 
@@ -212,10 +190,7 @@ test('the reveal line exists before the app is ready and cannot be dismissed', a
   await app.close()
 })
 
-test('renders at 16 px on a 1.6 line height with a 55–80 character measure', async () => {
-  const box = harness()
-  boxes.push(box)
-
+test('renders at 16 px on a 1.6 line height with a 55–80 character measure', async ({ box }) => {
   const { app, window } = await open(box)
 
   const metrics = await window.evaluate(() => {

@@ -1,9 +1,9 @@
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-  cleanupBoxes,
-  harness,
+  test,
+  FAST_POLL,
   isoDay,
   open,
   todayFile,
@@ -11,9 +11,6 @@ import {
 } from './support'
 
 const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
-
-const boxes: Harness[] = []
-test.afterEach(() => cleanupBoxes(boxes))
 
 function workSource(): string {
   return [
@@ -112,9 +109,7 @@ async function openDocument(window: Page, title: string): Promise<void> {
   await expect(window.locator('#doc-title')).toHaveText(title)
 }
 
-test('Ctrl/Cmd+Shift+A opens the Agenda with fixed sections, settled DONE drawer and broken deadlines', async () => {
-  const box = harness()
-  boxes.push(box)
+test('Ctrl/Cmd+Shift+A opens the Agenda with fixed sections, settled DONE drawer and broken deadlines', async ({ box }) => {
   const { app, window } = await start(box)
 
   await openAgenda(window)
@@ -184,9 +179,7 @@ test('Ctrl/Cmd+Shift+A opens the Agenda with fixed sections, settled DONE drawer
   await app.close()
 })
 
-test('the sidebar entry opens the Agenda and an empty Workspace shows one calm line', async () => {
-  const box = harness()
-  boxes.push(box)
+test('the sidebar entry opens the Agenda and an empty Workspace shows one calm line', async ({ box }) => {
   const { app, window } = await open(box)
 
   const sidebar = window.locator('#sidebar')
@@ -204,9 +197,7 @@ test('the sidebar entry opens the Agenda and an empty Workspace shows one calm l
   await app.close()
 })
 
-test('Up/Down, Home/End and Enter move, jump to the exact Node, and Esc walks back', async () => {
-  const box = harness()
-  boxes.push(box)
+test('Up/Down, Home/End and Enter move, jump to the exact Node, and Esc walks back', async ({ box }) => {
   const { app, window } = await start(box)
 
   await openAgenda(window)
@@ -247,9 +238,7 @@ test('Up/Down, Home/End and Enter move, jump to the exact Node, and Esc walks ba
   await app.close()
 })
 
-test('clicking a row jumps, and the Back button returns to the Agenda', async () => {
-  const box = harness()
-  boxes.push(box)
+test('clicking a row jumps, and the Back button returns to the Agenda', async ({ box }) => {
   const { app, window } = await start(box)
 
   await openAgenda(window)
@@ -267,9 +256,7 @@ test('clicking a row jumps, and the Back button returns to the Agenda', async ()
   await app.close()
 })
 
-test('clicking a State badge marks the Task DONE on disk and keeps the editor in step', async () => {
-  const box = harness()
-  boxes.push(box)
+test('clicking a State badge marks the Task DONE on disk and keeps the editor in step', async ({ box }) => {
   const { app, window } = await start(box)
 
   await openDocument(window, 'Work')
@@ -281,7 +268,7 @@ test('clicking a State badge marks the Task DONE on disk and keeps the editor in
   await row.locator('.state-badge[data-state="TODO"]').click()
 
   const expected = before.replace('# TODO Due today', '# DONE Due today')
-  await expect.poll(() => readFileSync(workPath, 'utf8')).toBe(expected)
+  await expect.poll(() => readFileSync(workPath, 'utf8'), FAST_POLL).toBe(expected)
   await expect(window.locator('.agenda-row').filter({ hasText: 'Due today' })).toHaveCount(0)
 
   // Returning to the loaded Document shows the new State and saves normally;
@@ -293,16 +280,14 @@ test('clicking a State badge marks the Task DONE on disk and keeps the editor in
   await window.locator('#editor .cm-content').click()
   await window.keyboard.press(`${mod}+ArrowDown`)
   await window.keyboard.type('\nstill writable')
-  await expect.poll(() => readFileSync(workPath, 'utf8')).toContain('still writable')
+  await expect.poll(() => readFileSync(workPath, 'utf8'), FAST_POLL).toContain('still writable')
   await expect(window.locator('#reveal .reveal-save[data-state="error"]')).toHaveCount(0)
   await expect(window.locator('#banner')).toBeHidden()
 
   await app.close()
 })
 
-test('clicking the state slot on a stateless dated Node in Agenda promotes it to TODO', async () => {
-  const box = harness()
-  boxes.push(box)
+test('clicking the state slot on a stateless dated Node in Agenda promotes it to TODO', async ({ box }) => {
   const { app, window } = await start(box)
   const workPath = join(box.workspace, 'Work.md')
 
@@ -310,19 +295,17 @@ test('clicking the state slot on a stateless dated Node in Agenda promotes it to
   const stateless = window.locator('.agenda-row').filter({ hasText: 'Stateless dated' })
   await stateless.locator('.agenda-state-slot').click()
 
-  await expect.poll(() => readFileSync(workPath, 'utf8')).toContain('# TODO Stateless dated')
+  await expect.poll(() => readFileSync(workPath, 'utf8'), FAST_POLL).toContain('# TODO Stateless dated')
   await expect(stateless.locator('.state-badge[data-state="TODO"]')).toBeVisible()
 
   await stateless.locator('.state-badge[data-state="TODO"]').click()
-  await expect.poll(() => readFileSync(workPath, 'utf8')).toContain('# DONE Stateless dated')
+  await expect.poll(() => readFileSync(workPath, 'utf8'), FAST_POLL).toContain('# DONE Stateless dated')
   await expect(window.locator('.agenda-row').filter({ hasText: 'Stateless dated' })).toHaveCount(0)
 
   await app.close()
 })
 
-test('the DONE drawer expands, shows settled rows, jumps to the Node and Esc returns', async () => {
-  const box = harness()
-  boxes.push(box)
+test('the DONE drawer expands, shows settled rows, jumps to the Node and Esc returns', async ({ box }) => {
   const { app, window } = await start(box)
 
   await openAgenda(window)
@@ -362,9 +345,7 @@ test('the DONE drawer expands, shows settled rows, jumps to the Node and Esc ret
   await app.close()
 })
 
-test('clicking DONE in the settled drawer reopens the Task to TODO on disk without a false conflict', async () => {
-  const box = harness()
-  boxes.push(box)
+test('clicking DONE in the settled drawer reopens the Task to TODO on disk without a false conflict', async ({ box }) => {
   const { app, window } = await start(box)
 
   await openDocument(window, 'Work')
@@ -377,7 +358,7 @@ test('clicking DONE in the settled drawer reopens the Task to TODO on disk witho
   await row.locator('.state-badge[data-state="DONE"]').click()
 
   const expected = before.replace('# DONE Finished', '# TODO Finished')
-  await expect.poll(() => readFileSync(workPath, 'utf8')).toBe(expected)
+  await expect.poll(() => readFileSync(workPath, 'utf8'), FAST_POLL).toBe(expected)
 
   // The drawer stays expanded across the in-place refresh and keeps the other
   // settled Task; the reopened Task moves back into an active section.
@@ -399,16 +380,14 @@ test('clicking DONE in the settled drawer reopens the Task to TODO on disk witho
   await window.locator('#editor .cm-content').click()
   await window.keyboard.press(`${mod}+ArrowDown`)
   await window.keyboard.type('\nstill writable after reopen')
-  await expect.poll(() => readFileSync(workPath, 'utf8')).toContain('still writable after reopen')
+  await expect.poll(() => readFileSync(workPath, 'utf8'), FAST_POLL).toContain('still writable after reopen')
   await expect(window.locator('#reveal .reveal-save[data-state="error"]')).toHaveCount(0)
   await expect(window.locator('#banner')).toBeHidden()
 
   await app.close()
 })
 
-test('when every Task is settled, a calm empty-open line sits above the DONE drawer', async () => {
-  const box = harness()
-  boxes.push(box)
+test('when every Task is settled, a calm empty-open line sits above the DONE drawer', async ({ box }) => {
   writeFileSync(
     join(box.workspace, 'Only.md'),
     `# DONE Finished\ndeadline:: ${isoDay(0)}\n`,
@@ -429,9 +408,7 @@ test('when every Task is settled, a calm empty-open line sits above the DONE dra
   await app.close()
 })
 
-test('reopening a DONE Task dated beyond 7 days explains why it left the active Agenda', async () => {
-  const box = harness()
-  boxes.push(box)
+test('reopening a DONE Task dated beyond 7 days explains why it left the active Agenda', async ({ box }) => {
   writeFileSync(
     join(box.workspace, 'Future.md'),
     `# DONE Distant milestone\ndeadline:: ${isoDay(20)}\n`,
@@ -448,7 +425,7 @@ test('reopening a DONE Task dated beyond 7 days explains why it left the active 
     .click()
 
   await expect
-    .poll(() => readFileSync(join(box.workspace, 'Future.md'), 'utf8'))
+    .poll(() => readFileSync(join(box.workspace, 'Future.md'), 'utf8'), FAST_POLL)
     .toContain('# TODO Distant milestone')
   await expect(window.locator('#reveal')).toContainText(/due beyond the next 7 days/i)
 

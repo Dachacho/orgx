@@ -1,7 +1,6 @@
-/** Idle time after the last edit before a write. */
-export const SAVE_DEBOUNCE_MS = 500
-/** The longest a continuously typed buffer can stay unwritten. */
-export const SAVE_MAX_WAIT_MS = 2000
+import { SAVE_DEBOUNCE_MS, SAVE_MAX_WAIT_MS } from '../../shared/save-timings'
+
+export { SAVE_DEBOUNCE_MS, SAVE_MAX_WAIT_MS } from '../../shared/save-timings'
 
 export interface SaveSchedulerOptions {
   /** Perform the write. The scheduler does not await it. */

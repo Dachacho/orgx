@@ -1,12 +1,9 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { cleanupBoxes, editorText, harness, isoDay, open, todayFile, type Harness } from './support'
+import { test, FAST_POLL, editorText, isoDay, open, todayFile, type Harness } from './support'
 
 const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
-
-const boxes: Harness[] = []
-test.afterEach(() => cleanupBoxes(boxes))
 
 function todayText(box: Harness): string {
   const file = todayFile(box.workspace)
@@ -62,9 +59,7 @@ function caretLine(page: Page): Promise<string> {
   })
 }
 
-test('⌘N captures one line from the editor, creates today and shows the live date badge', async () => {
-  const box = harness()
-  boxes.push(box)
+test('⌘N captures one line from the editor, creates today and shows the live date badge', async ({ box }) => {
   // A second Document keeps today's Daily Document off screen, so the capture
   // must create it with the atomic write path.
   writeFileSync(join(box.workspace, 'Notes.md'), '# Notes\n\nsome notes\n', 'utf8')
@@ -106,16 +101,14 @@ test('⌘N captures one line from the editor, creates today and shows the live d
 
   // The date phrase left the heading and became a `deadline::` property.
   const expected = '# book flights\ndeadline:: 2030-05-09\n'
-  await expect.poll(() => todayText(box)).toBe(expected)
+  await expect.poll(() => todayText(box), FAST_POLL).toBe(expected)
   await expect(window.locator('#editor .cm-content')).toBeFocused()
   await expect(window.locator('#reveal')).toHaveAttribute('data-reveal-context', 'outline')
 
   await app.close()
 })
 
-test('⌘N from the sidebar, switcher and search restores exact focus on Esc and Enter', async () => {
-  const box = harness()
-  boxes.push(box)
+test('⌘N from the sidebar, switcher and search restores exact focus on Esc and Enter', async ({ box }) => {
   const { app, window } = await open(box)
 
   // Sidebar: Esc writes nothing and hands the same row its focus back.
@@ -133,7 +126,7 @@ test('⌘N from the sidebar, switcher and search restores exact focus on Esc and
   await openCapture(window)
   await window.locator('.overlay-input').fill('TODO From the sidebar 2030-03-04')
   await window.keyboard.press('Enter')
-  await expect.poll(() => todayText(box)).toBe(
+  await expect.poll(() => todayText(box), FAST_POLL).toBe(
     '# TODO From the sidebar\ndeadline:: 2030-03-04\n'
   )
   await expect(todayRow).toBeFocused()
@@ -163,9 +156,7 @@ test('⌘N from the sidebar, switcher and search restores exact focus on Esc and
   await app.close()
 })
 
-test('⌘N from the switcher and search submits with Enter and restores the editor', async () => {
-  const box = harness()
-  boxes.push(box)
+test('⌘N from the switcher and search submits with Enter and restores the editor', async ({ box }) => {
   const { app, window } = await open(box)
   await window.locator('#editor .cm-content').click()
 
@@ -177,7 +168,7 @@ test('⌘N from the switcher and search submits with Enter and restores the edit
   await window.keyboard.press('Enter')
   await expect(window.locator('.overlay')).toHaveCount(0)
   await expect
-    .poll(() => todayText(box))
+    .poll(() => todayText(box), FAST_POLL)
     .toContain('# From switcher\ndeadline:: 2030-04-05\n')
   await expect(window.locator('#editor .cm-content')).toBeFocused()
 
@@ -188,15 +179,13 @@ test('⌘N from the switcher and search submits with Enter and restores the edit
   await window.locator('.overlay-input').fill('From search 2030-05-06')
   await window.keyboard.press('Enter')
   await expect(window.locator('.overlay')).toHaveCount(0)
-  await expect.poll(() => todayText(box)).toContain('# From search\ndeadline:: 2030-05-06\n')
+  await expect.poll(() => todayText(box), FAST_POLL).toContain('# From search\ndeadline:: 2030-05-06\n')
   await expect(window.locator('#editor .cm-content')).toBeFocused()
 
   await app.close()
 })
 
-test('⌘N from a dynamic sidebar row returns focus to that row after the list re-renders', async () => {
-  const box = harness()
-  boxes.push(box)
+test('⌘N from a dynamic sidebar row returns focus to that row after the list re-renders', async ({ box }) => {
   writeFileSync(join(box.workspace, 'Notes.md'), '# Notes\n\nsome notes\n', 'utf8')
   const { app, window } = await open(box)
 
@@ -211,7 +200,7 @@ test('⌘N from a dynamic sidebar row returns focus to that row after the list r
   await window.locator('.overlay-input').fill('From a sidebar row 2030-06-07')
   await window.keyboard.press('Enter')
   await expect
-    .poll(() => todayText(box))
+    .poll(() => todayText(box), FAST_POLL)
     .toContain('# From a sidebar row\ndeadline:: 2030-06-07\n')
 
   // The sidebar rebuilt its list during the write; focus follows the same
@@ -222,10 +211,7 @@ test('⌘N from a dynamic sidebar row returns focus to that row after the list r
   await app.close()
 })
 
-test('capturing into an open Daily Document keeps folds, selection, scroll and undo', async () => {
-  const box = harness()
-  boxes.push(box)
-
+test('capturing into an open Daily Document keeps folds, selection, scroll and undo', async ({ box }) => {
   const source = ['# Alpha', 'alpha one', 'alpha two', '', '# Omega', 'omega body']
   for (let index = 1; index <= 140; index += 1) source.push(`filler ${index}`)
   writeFileSync(todayFile(box.workspace), `${source.join('\n')}\n`, 'utf8')
@@ -257,7 +243,7 @@ test('capturing into an open Daily Document keeps folds, selection, scroll and u
   await window.keyboard.press('Enter')
 
   await expect
-    .poll(() => todayText(box))
+    .poll(() => todayText(box), FAST_POLL)
     .toContain('# Folded capture\ndeadline:: 2030-07-08\n')
   await expect(window.locator('#banner')).toBeHidden()
   await expect(window.locator('#editor .cm-content')).toBeFocused()
@@ -267,7 +253,7 @@ test('capturing into an open Daily Document keeps folds, selection, scroll and u
   // The append did not enter undo history, so ⌘Z still undoes the typed edit.
   await window.keyboard.press(`${mod}+z`)
   await expect.poll(async () => (await editorText(window)).includes('UNSAVED')).toBe(false)
-  await expect.poll(() => todayText(box)).toContain('# Folded capture')
+  await expect.poll(() => todayText(box), FAST_POLL).toContain('# Folded capture')
 
   // Scrolling back to the fold proves the subtree stayed collapsed.
   await window.locator('#editor .cm-scroller').evaluate((element) => {
@@ -280,9 +266,7 @@ test('capturing into an open Daily Document keeps folds, selection, scroll and u
   await app.close()
 })
 
-test('⌘N while capture is already open keeps the typed line', async () => {
-  const box = harness()
-  boxes.push(box)
+test('⌘N while capture is already open keeps the typed line', async ({ box }) => {
   const { app, window } = await open(box)
 
   await openCapture(window)
@@ -301,9 +285,7 @@ test('⌘N while capture is already open keeps the typed line', async () => {
   await app.close()
 })
 
-test('a failed open-buffer save reverts the capture instead of duplicating it', async () => {
-  const box = harness()
-  boxes.push(box)
+test('a failed open-buffer save reverts the capture instead of duplicating it', async ({ box }) => {
   writeFileSync(todayFile(box.workspace), '# Original\n\nbody\n', 'utf8')
   const { app, window } = await open(box)
 
@@ -332,10 +314,7 @@ test('a failed open-buffer save reverts the capture instead of duplicating it', 
   await app.close()
 })
 
-test('capturing while today is open keeps unsaved edits and restores selection and scroll', async () => {
-  const box = harness()
-  boxes.push(box)
-
+test('capturing while today is open keeps unsaved edits and restores selection and scroll', async ({ box }) => {
   const longSource = ['# Existing', 'first body line', '']
   for (let index = 1; index <= 140; index += 1) longSource.push(`body line ${index}`)
   longSource.push('')
@@ -368,9 +347,9 @@ test('capturing while today is open keeps unsaved edits and restores selection a
 
   // The same live buffer was saved with the capture, unsaved words included.
   await expect
-    .poll(() => todayText(box))
+    .poll(() => todayText(box), FAST_POLL)
     .toContain('# Captured while open\ndeadline:: 2030-01-02\n')
-  await expect.poll(() => todayText(box)).toContain('UNSAVED')
+  await expect.poll(() => todayText(box), FAST_POLL).toContain('UNSAVED')
 
   // No false external-edit conflict: the save controller adopted the write.
   await expect(window.locator('#banner')).toBeHidden()
@@ -385,9 +364,7 @@ test('capturing while today is open keeps unsaved edits and restores selection a
   await app.close()
 })
 
-test('Esc cancels capture with nothing written and restores the caret and selection', async () => {
-  const box = harness()
-  boxes.push(box)
+test('Esc cancels capture with nothing written and restores the caret and selection', async ({ box }) => {
   const { app, window } = await open(box)
 
   await window.locator('#editor .cm-content').click()
@@ -411,10 +388,7 @@ test('Esc cancels capture with nothing written and restores the caret and select
   await app.close()
 })
 
-test('⌘N from the Agenda refreshes the list and returns focus and scroll', async () => {
-  const box = harness()
-  boxes.push(box)
-
+test('⌘N from the Agenda refreshes the list and returns focus and scroll', async ({ box }) => {
   const source: string[] = []
   for (let index = 1; index <= 40; index += 1) {
     source.push(`# TODO Task ${index}`, `deadline:: ${isoDay(1)}`, '')

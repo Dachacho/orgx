@@ -21,11 +21,13 @@ import { writeStartupLog } from './startup'
 import { createUndoStore } from './undo-store'
 import { createConfigStore } from './workspace'
 import { createWorkspaceIndex, type WorkspaceIndex } from './workspace-index'
+import { resolveSaveTimings } from '../shared/save-timings'
 
 const processStart = performance.now()
 
 /** Test hooks must not be reachable from a shipped build. */
 const testHooks = !app.isPackaged
+const saveTimings = resolveSaveTimings(testHooks, process.env)
 
 if (testHooks && process.env.ORGX_USER_DATA) app.setPath('userData', process.env.ORGX_USER_DATA)
 
@@ -72,7 +74,15 @@ function createWindow(): void {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: true,
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      // The overrides are passed only when testHooks is true, so a packaged
+      // build's renderer never sees a shortened save clock.
+      additionalArguments: testHooks
+        ? [
+            `--orgx-save-debounce-ms=${saveTimings.saveDebounceMs}`,
+            `--orgx-undo-save-delay-ms=${saveTimings.undoSaveDelayMs}`
+          ]
+        : []
     }
   })
 

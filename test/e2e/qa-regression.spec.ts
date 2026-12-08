@@ -1,10 +1,10 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-  cleanupBoxes,
+  test,
+  FAST_POLL,
   editorText,
-  harness,
   open,
   readTextOrEmpty,
   todayFile,
@@ -12,9 +12,6 @@ import {
 } from './support'
 
 const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
-
-const boxes: Harness[] = []
-test.afterEach(() => cleanupBoxes(boxes))
 
 function dailyTitle(box: Harness): string {
   const name = todayFile(box.workspace).split(/[/\\]/).pop() ?? 'today.md'
@@ -31,9 +28,7 @@ async function openBySwitcher(window: Page, query: string): Promise<void> {
   await expect(window.locator('.overlay')).toHaveCount(0)
 }
 
-test('Alt+Enter then Cmd/Ctrl+Enter on a fresh heading creates an undated TODO visible in Agenda', async () => {
-  const box = harness()
-  boxes.push(box)
+test('Alt+Enter then Cmd/Ctrl+Enter on a fresh heading creates an undated TODO visible in Agenda', async ({ box }) => {
   writeFileSync(todayFile(box.workspace), '# Existing\nbody line\n', 'utf8')
   const { app, window } = await open(box)
 
@@ -42,7 +37,7 @@ test('Alt+Enter then Cmd/Ctrl+Enter on a fresh heading creates an undated TODO v
   await window.keyboard.press(`${mod}+Enter`)
   await window.keyboard.type('Call mom')
 
-  await expect.poll(() => readTextOrEmpty(todayFile(box.workspace))).toContain('# TODO Call mom')
+  await expect.poll(() => readTextOrEmpty(todayFile(box.workspace)), FAST_POLL).toContain('# TODO Call mom')
 
   await window.keyboard.press(`${mod}+Shift+a`)
   await expect(window.locator('#agenda-view')).toBeVisible()
@@ -52,9 +47,7 @@ test('Alt+Enter then Cmd/Ctrl+Enter on a fresh heading creates an undated TODO v
   await app.close()
 })
 
-test('title:: display Titles survive ⌘K creation, Agenda DONE toggle, rename to plain, and external reload', async () => {
-  const box = harness()
-  boxes.push(box)
+test('title:: display Titles survive ⌘K creation, Agenda DONE toggle, rename to plain, and external reload', async ({ box }) => {
   writeFileSync(todayFile(box.workspace), '# Today\n', 'utf8')
   const { app, window } = await open(box)
 
@@ -68,11 +61,11 @@ test('title:: display Titles survive ⌘K creation, Agenda DONE toggle, rename t
 
   await expect(window.locator('#doc-title')).toHaveText('Why not?')
   const docPath = join(box.workspace, 'Why not.md')
-  await expect.poll(() => existsSync(docPath)).toBe(true)
+  await expect.poll(() => existsSync(docPath), FAST_POLL).toBe(true)
 
   // Add an undated TODO, verify Agenda shows the `?` title, toggle DONE in place.
   await window.keyboard.type('# TODO Ship it')
-  await expect.poll(() => readFileSync(docPath, 'utf8')).toBe('title:: Why not?\n\n# TODO Ship it')
+  await expect.poll(() => readFileSync(docPath, 'utf8'), FAST_POLL).toBe('title:: Why not?\n\n# TODO Ship it')
 
   await window.keyboard.press(`${mod}+Shift+a`)
   const row = window.locator('.agenda-row').filter({ hasText: 'Ship it' })
@@ -80,7 +73,7 @@ test('title:: display Titles survive ⌘K creation, Agenda DONE toggle, rename t
   await row.locator('.state-badge[data-state="TODO"]').click()
 
   // Toggling in Agenda must preserve line-1 `title::` verbatim.
-  await expect.poll(() => readFileSync(docPath, 'utf8')).toBe('title:: Why not?\n\n# DONE Ship it')
+  await expect.poll(() => readFileSync(docPath, 'utf8'), FAST_POLL).toBe('title:: Why not?\n\n# DONE Ship it')
 
   // Return to the doc and externally edit both title:: and body; clean reload updates both cleanly.
   await window.keyboard.press('Escape')
@@ -100,16 +93,14 @@ test('title:: display Titles survive ⌘K creation, Agenda DONE toggle, rename t
   await window.keyboard.press('Enter')
 
   const renamedPath = join(box.workspace, 'Plain Again.md')
-  await expect.poll(() => existsSync(renamedPath)).toBe(true)
+  await expect.poll(() => existsSync(renamedPath), FAST_POLL).toBe(true)
   expect(readFileSync(renamedPath, 'utf8')).not.toContain('title::')
   expect(readFileSync(renamedPath, 'utf8')).toContain('external note')
 
   await app.close()
 })
 
-test('Esc closes [[ autocomplete without popping the back stack, and heading ⌘↵ respects Link vs State', async () => {
-  const box = harness()
-  boxes.push(box)
+test('Esc closes [[ autocomplete without popping the back stack, and heading ⌘↵ respects Link vs State', async ({ box }) => {
   writeFileSync(join(box.workspace, 'Alpha.md'), '# Alpha\nalpha body\n', 'utf8')
   writeFileSync(join(box.workspace, 'Beta.md'), '# TODO Check [[Alpha]]\nbeta body\n', 'utf8')
   writeFileSync(todayFile(box.workspace), '# Today\n', 'utf8')
@@ -132,7 +123,7 @@ test('Esc closes [[ autocomplete without popping the back stack, and heading ⌘
   // On `# TODO Check [[Alpha]]`, ⌘↵ outside `[[...]]` cycles State to DONE.
   await window.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowUp' : 'Control+Home')
   await window.keyboard.press(`${mod}+Enter`)
-  await expect.poll(() => readFileSync(join(box.workspace, 'Beta.md'), 'utf8')).toContain(
+  await expect.poll(() => readFileSync(join(box.workspace, 'Beta.md'), 'utf8'), FAST_POLL).toContain(
     '# DONE Check [[Alpha]]'
   )
 
@@ -145,9 +136,7 @@ test('Esc closes [[ autocomplete without popping the back stack, and heading ⌘
   await app.close()
 })
 
-test('chaos: deleted back-stack target, deleted index cache, rapid switching, and flush-on-close', async () => {
-  const box = harness()
-  boxes.push(box)
+test('chaos: deleted back-stack target, deleted index cache, rapid switching, and flush-on-close', async ({ box }) => {
   const ghostPath = join(box.workspace, 'Ghost.md')
   const alphaPath = join(box.workspace, 'Alpha.md')
   const betaPath = join(box.workspace, 'Beta.md')
@@ -199,9 +188,7 @@ test('chaos: deleted back-stack target, deleted index cache, rapid switching, an
   await second.app.close()
 })
 
-test('layout invariants: narrow viewport keeps Reveal single-line, sidebar toggle stays pinned, editor has no focus box', async () => {
-  const box = harness()
-  boxes.push(box)
+test('layout invariants: narrow viewport keeps Reveal single-line, sidebar toggle stays pinned, editor has no focus box', async ({ box }) => {
   writeFileSync(join(box.workspace, 'Alpha.md'), '# Alpha\nbody\n', 'utf8')
   writeFileSync(todayFile(box.workspace), '# Today\n', 'utf8')
   const { app, window } = await open(box)

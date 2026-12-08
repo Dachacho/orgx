@@ -1,17 +1,33 @@
-import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
+import {
+  _electron as electron,
+  test as base,
+  type ElectronApplication,
+  type Page
+} from '@playwright/test'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { cleanEnv } from '../../scripts/env.mjs'
+
+/** The save clock an E2E test runs on unless it asks for the real one. */
+export const FAST_TIMER_MS = 20
+
+export interface HarnessOptions {
+  /** Conflict-timing tests opt back into the production 500 ms debounce. */
+  saveDebounceMs?: number
+  undoSaveDelayMs?: number
+}
 
 export interface Harness {
   root: string
   workspace: string
   userData: string
   pickLog: string
+  saveDebounceMs: number
+  undoSaveDelayMs: number
 }
 
-export function harness(): Harness {
+export function harness(options: HarnessOptions = {}): Harness {
   const root = mkdtempSync(join(tmpdir(), 'orgx-e2e-'))
   const workspace = join(root, 'workspace')
   mkdirSync(workspace)
@@ -19,9 +35,34 @@ export function harness(): Harness {
     root,
     workspace,
     userData: join(root, 'user-data'),
-    pickLog: join(root, 'pick.log')
+    pickLog: join(root, 'pick.log'),
+    saveDebounceMs: options.saveDebounceMs ?? FAST_TIMER_MS,
+    undoSaveDelayMs: options.undoSaveDelayMs ?? FAST_TIMER_MS
   }
 }
+
+/**
+ * A per-test sandbox, torn down after the test whatever it does. Playwright
+ * creates one per test even with `fullyParallel`, so no spec needs a module
+ * level list shared by workers.
+ */
+export const test = base.extend<{ box: Harness; timings: HarnessOptions }>({
+  timings: [{}, { option: true }],
+  box: async ({ timings }, use) => {
+    const box = harness(timings)
+    try {
+      await use(box)
+    } finally {
+      rmSync(box.root, { recursive: true, force: true })
+    }
+  }
+})
+
+/**
+ * Fast polling for disk-save assertions. Playwright's default backoff starts
+ * at 100 ms and climbs to a full second, which dwarfs a 20 ms debounce.
+ */
+export const FAST_POLL: { intervals: number[] } = { intervals: [20, 50, 100] }
 
 export function launch(
   box: Harness,
@@ -33,7 +74,9 @@ export function launch(
     ORGX_WORKSPACE_DIR: workspace,
     ORGX_PICK_LOG: box.pickLog,
     ORGX_TEST_UNFOCUSED: '1',
-    ORGX_HEADLESS: '1'
+    ORGX_HEADLESS: '1',
+    ORGX_SAVE_DEBOUNCE_MS: String(box.saveDebounceMs),
+    ORGX_UNDO_SAVE_DELAY_MS: String(box.undoSaveDelayMs)
   })
 
   return electron.launch({
@@ -119,9 +162,4 @@ export async function typeInEditor(window: Page, text: string): Promise<void> {
 export function rememberWorkspace(box: Harness, path: string): void {
   mkdirSync(box.userData, { recursive: true })
   writeFileSync(join(box.userData, 'config.json'), JSON.stringify({ workspacePath: path }))
-}
-
-/** Remove every temporary harness a spec created. */
-export function cleanupBoxes(boxes: Harness[]): void {
-  for (const box of boxes.splice(0)) rmSync(box.root, { recursive: true, force: true })
 }

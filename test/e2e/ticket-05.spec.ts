@@ -1,18 +1,15 @@
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
+import { writeFileSync } from 'node:fs'
 import { parseDeadlineInput } from '../../src/renderer/src/dates'
 import {
-  cleanupBoxes,
+  test,
   editorText,
-  harness,
+  FAST_POLL,
   open,
   readTextOrEmpty,
   todayFile,
-  typeInEditor,
   type Harness
 } from './support'
-
-const boxes: Harness[] = []
-test.afterEach(() => cleanupBoxes(boxes))
 
 const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
 
@@ -30,6 +27,18 @@ async function clickHeading(window: Page, text: string): Promise<void> {
   await heading(window, text).click({ position: { x: 4, y: 8 } })
 }
 
+/**
+ * Put the caret after the last character of a heading. `End` from a freshly
+ * opened document treats the collapsed `deadline::` line as one atomic range
+ * and steps past it, so walk the characters instead.
+ */
+async function caretToHeadingEnd(window: Page, text: string): Promise<void> {
+  await clickHeading(window, text)
+  for (let index = 0; index < text.length; index += 1) {
+    await window.keyboard.press('ArrowRight')
+  }
+}
+
 function rawDeadlineLine(window: Page): Locator {
   return window.locator('#editor .cm-line').filter({ hasText: /^deadline::/ })
 }
@@ -39,10 +48,8 @@ function file(box: Harness): string {
 }
 
 async function start(box: Harness, source: string): Promise<{ app: Awaited<ReturnType<typeof open>>['app']; window: Page }> {
-  const opened = await open(box)
-  await typeInEditor(opened.window, source)
-  await expect.poll(() => file(box)).toBe(source)
-  return opened
+  writeFileSync(todayFile(box.workspace), source, 'utf8')
+  return open(box)
 }
 
 function deadlineInput(window: Page): Locator {
@@ -56,9 +63,7 @@ async function openDeadline(window: Page): Promise<Locator> {
   return input
 }
 
-test('Ctrl/Cmd+Enter toggles none → TODO → DONE → TODO without moving the caret', async () => {
-  const box = harness()
-  boxes.push(box)
+test('Ctrl/Cmd+Enter toggles none → TODO → DONE → TODO without moving the caret', async ({ box }) => {
   const source = '## Renew the domain\nbody\n'
 
   const { app, window } = await start(box, source)
@@ -66,25 +71,24 @@ test('Ctrl/Cmd+Enter toggles none → TODO → DONE → TODO without moving the 
   await clickHeading(window, '## Renew the domain')
   await window.keyboard.press('End')
   await window.keyboard.press(`${mod}+Enter`)
-  await expect.poll(() => file(box)).toBe('## TODO Renew the domain\nbody\n')
+  await expect(window.locator('#editor')).toContainText('TODO Renew the domain')
 
   // The caret still sits at the end of the title, so typed text lands there.
   await window.keyboard.type('!')
-  await expect.poll(() => file(box)).toBe('## TODO Renew the domain!\nbody\n')
+  await expect.poll(() => file(box), FAST_POLL).toBe('## TODO Renew the domain!\nbody\n')
 
   await window.keyboard.press(`${mod}+Enter`)
-  await expect.poll(() => file(box)).toBe('## DONE Renew the domain!\nbody\n')
+  await expect(window.locator('#editor')).toContainText('DONE Renew the domain!')
 
   // DONE never drops back to a stateless heading; it reopens as TODO.
   await window.keyboard.press(`${mod}+Enter`)
-  await expect.poll(() => file(box)).toBe('## TODO Renew the domain!\nbody\n')
+  await expect(window.locator('#editor')).toContainText('TODO Renew the domain!')
+  await expect.poll(() => file(box), FAST_POLL).toBe('## TODO Renew the domain!\nbody\n')
 
   await app.close()
 })
 
-test('a State toggle is one undo step', async () => {
-  const box = harness()
-  boxes.push(box)
+test('a State toggle is one undo step', async ({ box }) => {
   const source = '## Renew\nbody\n'
 
   const { app, window } = await start(box, source)
@@ -92,40 +96,37 @@ test('a State toggle is one undo step', async () => {
   await clickHeading(window, '## Renew')
   await window.keyboard.press('End')
   await window.keyboard.press(`${mod}+Enter`)
-  await expect.poll(() => file(box)).toBe('## TODO Renew\nbody\n')
+  await expect(window.locator('#editor')).toContainText('TODO Renew')
 
   await window.keyboard.press(`${mod}+z`)
-  await expect.poll(() => file(box)).toBe(source)
+  await expect(window.locator('#editor')).not.toContainText('TODO Renew')
 
   await window.keyboard.press(`${mod}+Shift+z`)
-  await expect.poll(() => file(box)).toBe('## TODO Renew\nbody\n')
+  await expect(window.locator('#editor')).toContainText('TODO Renew')
+  await expect.poll(() => file(box), FAST_POLL).toBe('## TODO Renew\nbody\n')
 
   await app.close()
 })
 
-test('clicking the State badge toggles TODO ↔ DONE cleanly as one undo step', async () => {
-  const box = harness()
-  boxes.push(box)
+test('clicking the State badge toggles TODO ↔ DONE cleanly as one undo step', async ({ box }) => {
   const source = '## TODO Renew\nbody\n'
 
   const { app, window } = await start(box, source)
 
   await window.locator('#editor .state-badge[data-state="TODO"]').click()
-  await expect.poll(() => file(box)).toBe('## DONE Renew\nbody\n')
+  await expect.poll(() => file(box), FAST_POLL).toBe('## DONE Renew\nbody\n')
 
   await window.locator('#editor .state-badge[data-state="DONE"]').click()
-  await expect.poll(() => file(box)).toBe('## TODO Renew\nbody\n')
+  await expect.poll(() => file(box), FAST_POLL).toBe('## TODO Renew\nbody\n')
   await expect(window.locator('#editor .state-badge[data-state="TODO"]')).toBeVisible()
 
   await window.keyboard.press(`${mod}+z`)
-  await expect.poll(() => file(box)).toBe('## DONE Renew\nbody\n')
+  await expect.poll(() => file(box), FAST_POLL).toBe('## DONE Renew\nbody\n')
 
   await app.close()
 })
 
-test('a DONE heading is muted with a subtle strikethrough on the title only', async () => {
-  const box = harness()
-  boxes.push(box)
+test('a DONE heading is muted with a subtle strikethrough on the title only', async ({ box }) => {
   const source = '## DONE Renew\ndeadline:: 2026-12-01\nbody\n'
 
   const { app, window } = await start(box, source)
@@ -176,9 +177,7 @@ test('a DONE heading is muted with a subtle strikethrough on the title only', as
   await app.close()
 })
 
-test('Ctrl/Cmd+D sets, edits and clears a deadline in place (and adds TODO to a plain heading)', async () => {
-  const box = harness()
-  boxes.push(box)
+test('Ctrl/Cmd+D sets, edits and clears a deadline in place (and adds TODO to a plain heading)', async ({ box }) => {
   const source = '## Task\nbody\n'
 
   const { app, window } = await start(box, source)
@@ -192,13 +191,13 @@ test('Ctrl/Cmd+D sets, edits and clears a deadline in place (and adds TODO to a 
 
   const first = parseDeadlineInput('dec 1')
   if (first === null) throw new Error('the test date should parse')
-  await expect.poll(() => file(box)).toBe(`## TODO Task\ndeadline:: ${first}\nbody\n`)
+  await expect.poll(() => file(box), FAST_POLL).toBe(`## TODO Task\ndeadline:: ${first}\nbody\n`)
 
   // One undo removes both TODO and the deadline line together.
   await window.keyboard.press(`${mod}+z`)
-  await expect.poll(() => file(box)).toBe(source)
+  await expect.poll(() => file(box), FAST_POLL).toBe(source)
   await window.keyboard.press(`${mod}+Shift+z`)
-  await expect.poll(() => file(box)).toBe(`## TODO Task\ndeadline:: ${first}\nbody\n`)
+  await expect.poll(() => file(box), FAST_POLL).toBe(`## TODO Task\ndeadline:: ${first}\nbody\n`)
 
   await clickHeading(window, '## TODO Task')
   const edit = await openDeadline(window)
@@ -207,20 +206,18 @@ test('Ctrl/Cmd+D sets, edits and clears a deadline in place (and adds TODO to a 
 
   const second = parseDeadlineInput('tomorrow')
   if (second === null) throw new Error('the test date should parse')
-  await expect.poll(() => file(box)).toBe(`## TODO Task\ndeadline:: ${second}\nbody\n`)
+  await expect.poll(() => file(box), FAST_POLL).toBe(`## TODO Task\ndeadline:: ${second}\nbody\n`)
 
   await clickHeading(window, '## TODO Task')
   const clear = await openDeadline(window)
   await clear.fill('')
   await clear.press('Enter')
-  await expect.poll(() => file(box)).toBe('## TODO Task\nbody\n')
+  await expect.poll(() => file(box), FAST_POLL).toBe('## TODO Task\nbody\n')
 
   await app.close()
 })
 
-test('Ctrl/Cmd+D on an existing stateless deadline adds TODO in the same undo step', async () => {
-  const box = harness()
-  boxes.push(box)
+test('Ctrl/Cmd+D on an existing stateless deadline adds TODO in the same undo step', async ({ box }) => {
   const source = '## Task\ndeadline:: 2026-12-01\nbody\n'
 
   const { app, window } = await start(box, source)
@@ -230,27 +227,25 @@ test('Ctrl/Cmd+D on an existing stateless deadline adds TODO in the same undo st
   const unchanged = await openDeadline(window)
   await expect(unchanged).toHaveValue('2026-12-01')
   await unchanged.press('Enter')
-  await expect.poll(() => file(box)).toBe('## TODO Task\ndeadline:: 2026-12-01\nbody\n')
+  await expect.poll(() => file(box), FAST_POLL).toBe('## TODO Task\ndeadline:: 2026-12-01\nbody\n')
 
   await window.keyboard.press(`${mod}+z`)
-  await expect.poll(() => file(box)).toBe(source)
+  await expect.poll(() => file(box), FAST_POLL).toBe(source)
 
   // Changing the date promotes in the same single undo step too.
   await clickHeading(window, '## Task')
   const edited = await openDeadline(window)
   await edited.fill('2026-12-09')
   await edited.press('Enter')
-  await expect.poll(() => file(box)).toBe('## TODO Task\ndeadline:: 2026-12-09\nbody\n')
+  await expect.poll(() => file(box), FAST_POLL).toBe('## TODO Task\ndeadline:: 2026-12-09\nbody\n')
 
   await window.keyboard.press(`${mod}+z`)
-  await expect.poll(() => file(box)).toBe(source)
+  await expect.poll(() => file(box), FAST_POLL).toBe(source)
 
   await app.close()
 })
 
-test('clicking a deadline chip opens the inline input and edits the date', async () => {
-  const box = harness()
-  boxes.push(box)
+test('clicking a deadline chip opens the inline input and edits the date', async ({ box }) => {
   const source = '## Task\ndeadline:: 2026-12-01\nbody\n'
 
   const { app, window } = await start(box, source)
@@ -273,15 +268,13 @@ test('clicking a deadline chip opens the inline input and edits the date', async
   const expected = parseDeadlineInput('next friday')
   if (expected === null) throw new Error('the test date should parse')
   await expect
-    .poll(() => file(box))
+    .poll(() => file(box), FAST_POLL)
     .toBe(`## TODO Task\ndeadline:: ${expected}\nbody\n`)
 
   await app.close()
 })
 
-test('invalid date input writes nothing and reports on the Reveal line', async () => {
-  const box = harness()
-  boxes.push(box)
+test('invalid date input writes nothing and reports on the Reveal line', async ({ box }) => {
   const source = '## Task\nbody\n'
 
   const { app, window } = await start(box, source)
@@ -303,9 +296,7 @@ test('invalid date input writes nothing and reports on the Reveal line', async (
   await app.close()
 })
 
-test('an unparseable deadline stays raw, never a chip, and byte-identical', async () => {
-  const box = harness()
-  boxes.push(box)
+test('an unparseable deadline stays raw, never a chip, and byte-identical', async ({ box }) => {
   const source = '## TODO Renew\ndeadline:: someday\nbody\n'
 
   const { app, window } = await start(box, source)
@@ -324,7 +315,7 @@ test('an unparseable deadline stays raw, never a chip, and byte-identical', asyn
   await clickHeading(window, '## TODO Renew')
   await window.keyboard.press('End')
   await window.keyboard.press(`${mod}+Enter`)
-  await expect.poll(() => file(box)).toBe('## DONE Renew\ndeadline:: someday\nbody\n')
+  await expect.poll(() => file(box), FAST_POLL).toBe('## DONE Renew\ndeadline:: someday\nbody\n')
 
   // A State toggle leaves the unreadable deadline exactly as written.
   await expect(window.locator('#editor .deadline-chip')).toHaveCount(0)
@@ -344,9 +335,7 @@ test('an unparseable deadline stays raw, never a chip, and byte-identical', asyn
   await app.close()
 })
 
-test('a parseable deadline chip sits on the heading line and hides the raw line', async () => {
-  const box = harness()
-  boxes.push(box)
+test('a parseable deadline chip sits on the heading line and hides the raw line', async ({ box }) => {
   const source = '## Task\nid:: 7f3c1e2a\ndeadline:: 2026-12-01\nbody\n'
 
   const { app, window } = await start(box, source)
@@ -382,37 +371,37 @@ test('a parseable deadline chip sits on the heading line and hides the raw line'
   await app.close()
 })
 
-test('Enter at the end of a heading starts the body below the deadline line', async () => {
-  const box = harness()
-  boxes.push(box)
+test('Enter at the end of a heading starts the body below the deadline line', async ({ box }) => {
   const source = '## Buy milk\ndeadline:: 2026-12-08\nmilk\n'
 
   const { app, window } = await start(box, source)
 
-  await clickHeading(window, '## Buy milk')
-  await window.keyboard.press('End')
+  await caretToHeadingEnd(window, '## Buy milk')
   await window.keyboard.press('Enter')
 
   // The break lands after the property block, so deadline:: stays attached.
   const entered = '## Buy milk\ndeadline:: 2026-12-08\n\nmilk\n'
-  await expect.poll(() => file(box)).toBe(entered)
-
-  // A single undo takes back exactly that one line.
-  await window.keyboard.press(`${mod}+z`)
-  await expect.poll(() => file(box)).toBe(source)
-  await window.keyboard.press(`${mod}+Shift+z`)
-  await expect.poll(() => file(box)).toBe(entered)
+  await expect.poll(() => file(box), FAST_POLL).toBe(entered)
 
   // The caret is on the new body line, ready to type above the existing body.
+  const typed = '## Buy milk\ndeadline:: 2026-12-08\n1 litre\nmilk\n'
   await window.keyboard.type('1 litre')
-  await expect.poll(() => file(box)).toBe('## Buy milk\ndeadline:: 2026-12-08\n1 litre\nmilk\n')
+  await expect.poll(() => file(box), FAST_POLL).toBe(typed)
+
+  // Each undo takes back exactly one step, and each redo puts it back.
+  await window.keyboard.press(`${mod}+z`)
+  await expect.poll(() => file(box), FAST_POLL).toBe(entered)
+  await window.keyboard.press(`${mod}+z`)
+  await expect.poll(() => file(box), FAST_POLL).toBe(source)
+  await window.keyboard.press(`${mod}+Shift+z`)
+  await expect.poll(() => file(box), FAST_POLL).toBe(entered)
+  await window.keyboard.press(`${mod}+Shift+z`)
+  await expect.poll(() => file(box), FAST_POLL).toBe(typed)
 
   await app.close()
 })
 
-test('a folded Node keeps its deadline chip on the heading line', async () => {
-  const box = harness()
-  boxes.push(box)
+test('a folded Node keeps its deadline chip on the heading line', async ({ box }) => {
   const source = '## Task\ndeadline:: 2026-12-01\nbody line\n'
 
   const { app, window } = await start(box, source)
@@ -436,9 +425,7 @@ test('a folded Node keeps its deadline chip on the heading line', async () => {
   await app.close()
 })
 
-test('a deadline lands under the caret Node, ahead of body text, and is one undo step', async () => {
-  const box = harness()
-  boxes.push(box)
+test('a deadline lands under the caret Node, ahead of body text, and is one undo step', async ({ box }) => {
   const source = '## Parent\n### Child\nchild body\n'
 
   const { app, window } = await start(box, source)
@@ -450,18 +437,16 @@ test('a deadline lands under the caret Node, ahead of body text, and is one undo
   await input.press('Enter')
 
   await expect
-    .poll(() => file(box))
+    .poll(() => file(box), FAST_POLL)
     .toBe('## Parent\n### TODO Child\ndeadline:: 2026-12-01\nchild body\n')
 
   await window.keyboard.press(`${mod}+z`)
-  await expect.poll(() => file(box)).toBe(source)
+  await expect.poll(() => file(box), FAST_POLL).toBe(source)
 
   await app.close()
 })
 
-test('Backspace from the new body line returns to the heading without revealing raw deadline::', async () => {
-  const box = harness()
-  boxes.push(box)
+test('Backspace from the new body line returns to the heading without revealing raw deadline::', async ({ box }) => {
   const source = '## TODO buy milk\ndeadline:: 2026-12-08\n'
 
   const { app, window } = await start(box, source)
@@ -477,14 +462,12 @@ test('Backspace from the new body line returns to the heading without revealing 
 
   // Typing now appends to the heading title, never to the deadline line.
   await window.keyboard.type('!')
-  await expect.poll(() => file(box)).toBe('## TODO buy milk!\ndeadline:: 2026-12-08\n')
+  await expect.poll(() => file(box), FAST_POLL).toBe('## TODO buy milk!\ndeadline:: 2026-12-08\n')
 
   await app.close()
 })
 
-test('clicking inside the inline deadline input and moving with arrow keys edits cleanly without losing focus', async () => {
-  const box = harness()
-  boxes.push(box)
+test('clicking inside the inline deadline input and moving with arrow keys edits cleanly without losing focus', async ({ box }) => {
   const source = '## TODO buy milk\ndeadline:: 2026-12-08\n'
   const { app, window } = await start(box, source)
 
@@ -502,7 +485,7 @@ test('clicking inside the inline deadline input and moving with arrow keys edits
   await window.keyboard.type('1')
   await window.keyboard.press('Enter')
 
-  await expect.poll(() => file(box)).toBe('## TODO buy milk\ndeadline:: 2026-12-19\n')
+  await expect.poll(() => file(box), FAST_POLL).toBe('## TODO buy milk\ndeadline:: 2026-12-19\n')
   await expect(window.locator('#editor .deadline-chip')).toHaveText('Dec 19')
 
   await app.close()

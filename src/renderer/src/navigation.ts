@@ -271,10 +271,17 @@ export function createNavigator(options: NavigatorOptions): Navigator {
       },
       onSavedCopy: (savedPath) => {
         void adoptSavedCopy(savedPath)
-      }
+      },
+      debounceMs: api.timings.saveDebounceMs,
+      maxWaitMs: api.timings.saveMaxWaitMs
     })
 
-    undo = createUndoPersistence(api, documentPath, editor.snapshot)
+    undo = createUndoPersistence(
+      api,
+      documentPath,
+      editor.snapshot,
+      api.timings.undoSaveDelayMs
+    )
   }
 
   async function refreshBacklinks(): Promise<void> {

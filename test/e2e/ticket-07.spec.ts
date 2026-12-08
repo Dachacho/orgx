@@ -1,9 +1,9 @@
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 import { existsSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-  cleanupBoxes,
-  harness,
+  test,
+  FAST_POLL,
   open,
   readTextOrEmpty,
   todayFile,
@@ -12,9 +12,6 @@ import {
 } from './support'
 
 const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
-
-const boxes: Harness[] = []
-test.afterEach(() => cleanupBoxes(boxes))
 
 function dailyTitle(box: Harness): string {
   const name = todayFile(box.workspace).split(/[/\\]/).pop() ?? 'today.md'
@@ -68,9 +65,7 @@ async function openDocument(window: Page, title: string): Promise<void> {
   await expect(window.locator('#doc-title')).toHaveText(title)
 }
 
-test('typing [[ offers Documents and Node headings and inserts a valid Link', async () => {
-  const box = harness()
-  boxes.push(box)
+test('typing [[ offers Documents and Node headings and inserts a valid Link', async ({ box }) => {
   seed(box)
   const { app, window } = await open(box)
 
@@ -81,7 +76,7 @@ test('typing [[ offers Documents and Node headings and inserts a valid Link', as
   await expect(documentRow).toBeVisible()
   await window.keyboard.press('Enter')
 
-  await expect.poll(() => file(box, dailyTitle(box) + '.md')).toContain('See [[Alpha]]')
+  await expect.poll(() => file(box, dailyTitle(box) + '.md'), FAST_POLL).toContain('See [[Alpha]]')
   await expect(link(window, /^Alpha$/)).toBeVisible()
 
   // A Node heading inserts `Document Title#Heading`, not just the heading.
@@ -94,16 +89,14 @@ test('typing [[ offers Documents and Node headings and inserts a valid Link', as
   await window.keyboard.press('Enter')
 
   await expect
-    .poll(() => file(box, dailyTitle(box) + '.md'))
+    .poll(() => file(box, dailyTitle(box) + '.md'), FAST_POLL)
     .toContain('[[Alpha#Renew the domain]]')
   await expect(link(window, 'Alpha#Renew the domain')).toBeVisible()
 
   await app.close()
 })
 
-test('a click follows a Link off the caret line, Mod-Enter follows inside [[...]], and Back returns', async () => {
-  const box = harness()
-  boxes.push(box)
+test('a click follows a Link off the caret line, Mod-Enter follows inside [[...]], and Back returns', async ({ box }) => {
   seed(box, '# Today\nSee [[Alpha]].\n## Task [[Beta]]\n')
   const { app, window } = await open(box)
 
@@ -131,7 +124,7 @@ test('a click follows a Link off the caret line, Mod-Enter follows inside [[...]
   await line(window, '## Task').click()
   await window.keyboard.press('End')
   await window.keyboard.press(`${mod}+Enter`)
-  await expect.poll(() => file(box, dailyTitle(box) + '.md')).toContain(
+  await expect.poll(() => file(box, dailyTitle(box) + '.md'), FAST_POLL).toContain(
     '## TODO Task [[Beta]]'
   )
   await expect(window.locator('#doc-title')).toHaveText(dailyTitle(box))
@@ -153,9 +146,7 @@ test('a click follows a Link off the caret line, Mod-Enter follows inside [[...]
   await app.close()
 })
 
-test('following an unresolved Link creates the Document without a dialog; missing headings and ids report', async () => {
-  const box = harness()
-  boxes.push(box)
+test('following an unresolved Link creates the Document without a dialog; missing headings and ids report', async ({ box }) => {
   seed(box, '# Today\nSee [[Gamma]] and [[Alpha#Nope]] and [[id:ghost]].\n')
   const { app, window } = await open(box)
 
@@ -163,7 +154,7 @@ test('following an unresolved Link creates the Document without a dialog; missin
 
   await link(window, /^Gamma$/).click()
   await expect(window.locator('#doc-title')).toHaveText('Gamma')
-  await expect.poll(() => existsSync(join(box.workspace, 'Gamma.md'))).toBe(true)
+  await expect.poll(() => existsSync(join(box.workspace, 'Gamma.md')), FAST_POLL).toBe(true)
   expect(file(box, 'Gamma.md')).toBe('')
 
   await window.keyboard.press('Escape')
@@ -185,9 +176,7 @@ test('following an unresolved Link creates the Document without a dialog; missin
   await app.close()
 })
 
-test('Backlinks list incoming Links for the Document and its Nodes, jump on click and update after a save', async () => {
-  const box = harness()
-  boxes.push(box)
+test('Backlinks list incoming Links for the Document and its Nodes, jump on click and update after a save', async ({ box }) => {
   seed(
     box,
     `# Today\nDaily body\n`
@@ -230,15 +219,13 @@ test('Backlinks list incoming Links for the Document and its Nodes, jump on clic
   await window.locator('#editor .cm-content').click()
   await window.keyboard.press(`${mod}+ArrowDown`)
   await window.keyboard.type('\nSelf [[Alpha]]')
-  await expect.poll(() => file(box, 'Alpha.md')).toContain('Self [[Alpha]]')
+  await expect.poll(() => file(box, 'Alpha.md'), FAST_POLL).toContain('Self [[Alpha]]')
   await expect.poll(() => panel.locator('.backlinks-count').textContent()).toBe('2')
 
   await app.close()
 })
 
-test('Links inside fenced code blocks and inline backticks are never styled, followed, or autocompleted', async () => {
-  const box = harness()
-  boxes.push(box)
+test('Links inside fenced code blocks and inline backticks are never styled, followed, or autocompleted', async ({ box }) => {
   seed(
     box,
     [

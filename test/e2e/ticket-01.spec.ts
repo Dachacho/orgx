@@ -1,11 +1,11 @@
-import { expect, test } from '@playwright/test'
+import { expect } from '@playwright/test'
 import { mkdirSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-  cleanupBoxes,
+  test,
+  FAST_POLL,
   countLines,
   editorText,
-  harness,
   open,
   readTextOrEmpty,
   rememberWorkspace,
@@ -14,13 +14,7 @@ import {
   type Harness
 } from './support'
 
-const boxes: Harness[] = []
-test.afterEach(() => cleanupBoxes(boxes))
-
-test('first launch asks for a folder and opens today with the caret live', async () => {
-  const box = harness()
-  boxes.push(box)
-
+test('first launch asks for a folder and opens today with the caret live', async ({ box }) => {
   const { app, window } = await open(box)
 
   expect(
@@ -46,30 +40,24 @@ test('first launch asks for a folder and opens today with the caret live', async
   await app.close()
 })
 
-test('the first keystroke creates the document, not the launch', async () => {
-  const box = harness()
-  boxes.push(box)
-
+test('the first keystroke creates the document, not the launch', async ({ box }) => {
   const { app, window } = await open(box)
   expect(readdirSync(box.workspace)).toEqual([])
 
   await typeInEditor(window, 'the first line')
   await expect.poll(() => editorText(window)).toContain('the first line')
   await expect
-    .poll(() => readTextOrEmpty(todayFile(box.workspace)))
+    .poll(() => readTextOrEmpty(todayFile(box.workspace)), FAST_POLL)
     .toContain('the first line')
 
   await app.close()
 })
 
-test('second launch reopens the workspace and the document without a picker', async () => {
-  const box = harness()
-  boxes.push(box)
-
+test('second launch reopens the workspace and the document without a picker', async ({ box }) => {
   const first = await open(box)
   await typeInEditor(first.window, 'kept across launches')
   await expect
-    .poll(() => readTextOrEmpty(todayFile(box.workspace)))
+    .poll(() => readTextOrEmpty(todayFile(box.workspace)), FAST_POLL)
     .toContain('kept across launches')
   await first.app.close()
 
@@ -84,9 +72,7 @@ test('second launch reopens the workspace and the document without a picker', as
   await second.app.close()
 })
 
-test('a moved workspace produces a plain message and asks again instead of crashing', async () => {
-  const box = harness()
-  boxes.push(box)
+test('a moved workspace produces a plain message and asks again instead of crashing', async ({ box }) => {
   const elsewhere = join(box.root, 'workspace-elsewhere')
   mkdirSync(elsewhere)
 
@@ -99,7 +85,7 @@ test('a moved workspace produces a plain message and asks again instead of crash
 
   await typeInEditor(window, 'recovered')
   await expect
-    .poll(() => readdirSync(elsewhere))
+    .poll(() => readdirSync(elsewhere), FAST_POLL)
     .toEqual([expect.stringMatching(/^\d{4}-\d{2}-\d{2}\.md$/)])
 
   await app.close()

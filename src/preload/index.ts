@@ -30,8 +30,32 @@ import {
   type SwitcherRecord,
   type UiPrefs
 } from '../shared/api'
+import {
+  SAVE_DEBOUNCE_MS,
+  SAVE_MAX_WAIT_MS,
+  UNDO_SAVE_DELAY,
+  type SaveTimings
+} from '../shared/save-timings'
+
+/**
+ * Main appends these flags only in an unpackaged build, so a shipped app can
+ * never read a test override. An absent or malformed flag is the default.
+ */
+function timingArg(prefix: string, fallback: number): number {
+  const flag = process.argv.find((argument) => argument.startsWith(prefix))
+  if (flag === undefined) return fallback
+  const parsed = Number(flag.slice(prefix.length))
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback
+}
+
+const timings: SaveTimings = {
+  saveDebounceMs: timingArg('--orgx-save-debounce-ms=', SAVE_DEBOUNCE_MS),
+  saveMaxWaitMs: SAVE_MAX_WAIT_MS,
+  undoSaveDelayMs: timingArg('--orgx-undo-save-delay-ms=', UNDO_SAVE_DELAY)
+}
 
 const api: OrgxApi = {
+  timings,
   launch: async (): Promise<LaunchState> => parseLaunchState(await ipcRenderer.invoke(IPC.launch)),
   bootstrap: async (): Promise<BootstrapState> =>
     parseBootstrapState(await ipcRenderer.invoke(IPC.bootstrap)),

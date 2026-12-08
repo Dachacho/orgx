@@ -1,10 +1,10 @@
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-  cleanupBoxes,
+  test,
+  FAST_POLL,
   editorText,
-  harness,
   open,
   readTextOrEmpty,
   todayFile,
@@ -17,9 +17,6 @@ const ALPHA =
   '# Roadmap\n## Renew the domain\nPorkbun invoice came through\n# Second\nlast line\n'
 const BETA = '# Beta\nbeta body\n'
 const LONG = `# Long\n${Array.from({ length: 80 }, (_, index) => `line ${index + 1}`).join('\n')}\n`
-
-const boxes: Harness[] = []
-test.afterEach(() => cleanupBoxes(boxes))
 
 function dailyTitle(box: Harness): string {
   const name = todayFile(box.workspace).split(/[/\\]/).pop() ?? 'today.md'
@@ -99,9 +96,7 @@ async function renameTitle(window: Page, value: string): Promise<void> {
   await window.keyboard.type(value)
 }
 
-test('⌘K shows recents and actions, fuzzy-matches Nodes, and creates from a new query', async () => {
-  const box = harness()
-  boxes.push(box)
+test('⌘K shows recents and actions, fuzzy-matches Nodes, and creates from a new query', async ({ box }) => {
   const { app, window } = await start(box)
 
   expect(await window.locator('#doc-title').textContent()).toBe(dailyTitle(box))
@@ -142,7 +137,7 @@ test('⌘K shows recents and actions, fuzzy-matches Nodes, and creates from a ne
   await window.keyboard.press('Enter')
 
   await expect(window.locator('#doc-title')).toHaveText('Gamma')
-  await expect.poll(() => existsSync(join(box.workspace, 'Gamma.md'))).toBe(true)
+  await expect.poll(() => existsSync(join(box.workspace, 'Gamma.md')), FAST_POLL).toBe(true)
   expect(file(box, 'Gamma.md')).toBe('')
   expect(
     await window.evaluate(() => document.activeElement?.closest('#editor') !== null)
@@ -153,9 +148,7 @@ test('⌘K shows recents and actions, fuzzy-matches Nodes, and creates from a ne
   await app.close()
 })
 
-test('⌘F searches the Workspace and jumps to the matching line', async () => {
-  const box = harness()
-  boxes.push(box)
+test('⌘F searches the Workspace and jumps to the matching line', async ({ box }) => {
   const { app, window } = await start(box)
 
   const input = await openSearch(window)
@@ -183,7 +176,7 @@ test('⌘F searches the Workspace and jumps to the matching line', async () => {
     .not.toBe('rgba(0, 0, 0, 0)')
 
   // The disposable Index lives in userData; the Workspace holds only Markdown.
-  await expect.poll(() => existsSync(join(box.userData, 'index.json'))).toBe(true)
+  await expect.poll(() => existsSync(join(box.userData, 'index.json')), FAST_POLL).toBe(true)
   expect(readdirSync(box.workspace).every((name) => name.endsWith('.md'))).toBe(true)
 
   await window.keyboard.press('Enter')
@@ -204,9 +197,7 @@ test('⌘F searches the Workspace and jumps to the matching line', async () => {
   await app.close()
 })
 
-test('the sidebar toggles, lists Today and Documents, and remembers being open', async () => {
-  const box = harness()
-  boxes.push(box)
+test('the sidebar toggles, lists Today and Documents, and remembers being open', async ({ box }) => {
   const first = await start(box)
 
   await expect(first.window.locator('#sidebar')).toBeHidden()
@@ -245,7 +236,7 @@ test('the sidebar toggles, lists Today and Documents, and remembers being open',
       } catch {
         return true
       }
-    })
+    }, FAST_POLL)
     .toBe(false)
   expect(existsSync(join(box.workspace, 'navigation.json'))).toBe(false)
   await first.app.close()
@@ -257,9 +248,7 @@ test('the sidebar toggles, lists Today and Documents, and remembers being open',
   await second.app.close()
 })
 
-test('⌘⇧N creates Documents cleanly, keeps ? in display Titles via title::, and leaves plain files untouched', async () => {
-  const box = harness()
-  boxes.push(box)
+test('⌘⇧N creates Documents cleanly, keeps ? in display Titles via title::, and leaves plain files untouched', async ({ box }) => {
   const { app, window } = await start(box)
 
   // Ordinary Title: never writes any title text into the .md file.
@@ -272,13 +261,13 @@ test('⌘⇧N creates Documents cleanly, keeps ? in display Titles via title::, 
   await window.keyboard.type('Plain Note')
   await window.keyboard.press('Enter')
   await expect(title).toHaveText('Plain Note')
-  await expect.poll(() => existsSync(join(box.workspace, 'Plain Note.md'))).toBe(true)
+  await expect.poll(() => existsSync(join(box.workspace, 'Plain Note.md')), FAST_POLL).toBe(true)
   await expect
     .poll(() => window.evaluate(() => document.activeElement?.closest('#editor') !== null))
     .toBe(true)
 
   await window.keyboard.type('plain body')
-  await expect.poll(() => file(box, 'Plain Note.md')).toBe('plain body')
+  await expect.poll(() => file(box, 'Plain Note.md'), FAST_POLL).toBe('plain body')
   expect(file(box, 'Plain Note.md')).not.toContain('Plain Note')
 
   // Unsafe chars like ?: display Title stays verbatim, filename preview shows sanitized name.
@@ -288,11 +277,11 @@ test('⌘⇧N creates Documents cleanly, keeps ? in display Titles via title::, 
   await expect(window.locator('#doc-subtitle')).toHaveText('Saved as What is this.md')
   await window.keyboard.press('Enter')
   await expect(title).toHaveText('What is this?')
-  await expect.poll(() => existsSync(join(box.workspace, 'What is this.md'))).toBe(true)
+  await expect.poll(() => existsSync(join(box.workspace, 'What is this.md')), FAST_POLL).toBe(true)
 
   await window.keyboard.type('the body')
   await expect
-    .poll(() => file(box, 'What is this.md'))
+    .poll(() => file(box, 'What is this.md'), FAST_POLL)
     .toBe('title:: What is this?\n\nthe body')
   expect(await editorText(window)).toBe('the body')
 
@@ -300,12 +289,12 @@ test('⌘⇧N creates Documents cleanly, keeps ? in display Titles via title::, 
   await window.keyboard.press(`${mod}+Shift+n`)
   await window.keyboard.press('Enter')
   await expect(title).toHaveText('Untitled')
-  await expect.poll(() => existsSync(join(box.workspace, 'Untitled.md'))).toBe(true)
+  await expect.poll(() => existsSync(join(box.workspace, 'Untitled.md')), FAST_POLL).toBe(true)
 
   await window.keyboard.press(`${mod}+Shift+n`)
   await window.keyboard.press('Enter')
   await expect(title).toHaveText('Untitled 2')
-  await expect.poll(() => existsSync(join(box.workspace, 'Untitled 2.md'))).toBe(true)
+  await expect.poll(() => existsSync(join(box.workspace, 'Untitled 2.md')), FAST_POLL).toBe(true)
 
   // Esc abandons a draft and returns to the Document it came from.
   await window.keyboard.press(`${mod}+Shift+n`)
@@ -317,9 +306,7 @@ test('⌘⇧N creates Documents cleanly, keeps ? in display Titles via title::, 
   await app.close()
 })
 
-test('the Inline Title renames once on blur, refuses collisions and keeps Daily Documents read-only', async () => {
-  const box = harness()
-  boxes.push(box)
+test('the Inline Title renames once on blur, refuses collisions and keeps Daily Documents read-only', async ({ box }) => {
   const { app, window } = await start(box)
 
   await openDocument(window, 'Alpha')
@@ -330,8 +317,8 @@ test('the Inline Title renames once on blur, refuses collisions and keeps Daily 
   await expect(window.locator('#doc-title')).toHaveText('Renamed')
 
   await window.locator('#editor .cm-content').click()
-  await expect.poll(() => existsSync(join(box.workspace, 'Renamed.md'))).toBe(true)
-  await expect.poll(() => existsSync(join(box.workspace, 'Alpha.md'))).toBe(false)
+  await expect.poll(() => existsSync(join(box.workspace, 'Renamed.md')), FAST_POLL).toBe(true)
+  await expect.poll(() => existsSync(join(box.workspace, 'Alpha.md')), FAST_POLL).toBe(false)
   expect(file(box, 'Renamed.md')).toBe(ALPHA)
 
   // A collision keeps the old name and says so inline.
@@ -347,8 +334,8 @@ test('the Inline Title renames once on blur, refuses collisions and keeps Daily 
   await window.keyboard.press(`${mod}+a`)
   await window.keyboard.type('Beta renamed')
   await window.keyboard.press('Enter')
-  await expect.poll(() => existsSync(join(box.workspace, 'Beta renamed.md'))).toBe(true)
-  await expect.poll(() => existsSync(join(box.workspace, 'Beta.md'))).toBe(false)
+  await expect.poll(() => existsSync(join(box.workspace, 'Beta renamed.md')), FAST_POLL).toBe(true)
+  await expect.poll(() => existsSync(join(box.workspace, 'Beta.md')), FAST_POLL).toBe(false)
   await expect(window.locator('#doc-title-error')).toBeHidden()
 
   // A Daily Document's Title is its date.
@@ -365,9 +352,7 @@ test('the Inline Title renames once on blur, refuses collisions and keeps Daily 
   await app.close()
 })
 
-test('a blur commit finishes before a sidebar click changes Document', async () => {
-  const box = harness()
-  boxes.push(box)
+test('a blur commit finishes before a sidebar click changes Document', async ({ box }) => {
   const { app, window } = await start(box)
 
   await openDocument(window, 'Alpha')
@@ -383,8 +368,8 @@ test('a blur commit finishes before a sidebar click changes Document', async () 
     .click()
 
   await expect(window.locator('#doc-title')).toHaveText('Beta')
-  await expect.poll(() => existsSync(join(box.workspace, 'Alpha Later.md'))).toBe(true)
-  await expect.poll(() => existsSync(join(box.workspace, 'Alpha.md'))).toBe(false)
+  await expect.poll(() => existsSync(join(box.workspace, 'Alpha Later.md')), FAST_POLL).toBe(true)
+  await expect.poll(() => existsSync(join(box.workspace, 'Alpha.md')), FAST_POLL).toBe(false)
   await expect
     .poll(() => window.locator('#editor .cm-line').first().textContent())
     .toContain('Beta')
@@ -392,9 +377,7 @@ test('a blur commit finishes before a sidebar click changes Document', async () 
   await app.close()
 })
 
-test('Esc, ⌘[ and the Back button restore the Document, caret and scroll', async () => {
-  const box = harness()
-  boxes.push(box)
+test('Esc, ⌘[ and the Back button restore the Document, caret and scroll', async ({ box }) => {
   const { app, window } = await start(box)
 
   await openDocument(window, 'Long')
@@ -443,34 +426,30 @@ test('Esc, ⌘[ and the Back button restore the Document, caret and scroll', asy
   await app.close()
 })
 
-test('switching flushes the save and restores each Document’s own undo history', async () => {
-  const box = harness()
-  boxes.push(box)
+test('switching flushes the save and restores each Document’s own undo history', async ({ box }) => {
   const { app, window } = await start(box)
 
   await openDocument(window, 'Alpha')
   await window.locator('#editor .cm-content').click()
   await window.keyboard.press(`${mod}+ArrowDown`)
   await window.keyboard.type('\nalpha note')
-  await expect.poll(() => file(box, 'Alpha.md')).toContain('alpha note')
+  await expect.poll(() => file(box, 'Alpha.md'), FAST_POLL).toContain('alpha note')
 
   await openDocument(window, 'Beta')
   await window.locator('#editor .cm-content').click()
   await window.keyboard.press(`${mod}+ArrowDown`)
   await window.keyboard.type('\nbeta note')
-  await expect.poll(() => file(box, 'Beta.md')).toContain('beta note')
+  await expect.poll(() => file(box, 'Beta.md'), FAST_POLL).toContain('beta note')
 
   await openDocument(window, 'Alpha')
   await window.keyboard.press(`${mod}+z`)
-  await expect.poll(() => file(box, 'Alpha.md')).not.toContain('alpha note')
+  await expect.poll(() => file(box, 'Alpha.md'), FAST_POLL).not.toContain('alpha note')
   expect(file(box, 'Beta.md')).toContain('beta note')
 
   await app.close()
 })
 
-test('the Reveal line stays calm, shows four hints and clears notices on time', async () => {
-  const box = harness()
-  boxes.push(box)
+test('the Reveal line stays calm, shows four hints and clears notices on time', async ({ box }) => {
   const { app, window } = await start(box)
 
   const commands = window.locator('#reveal .reveal-command')
@@ -495,9 +474,7 @@ test('the Reveal line stays calm, shows four hints and clears notices on time', 
   await app.close()
 })
 
-test('back navigation returns cleanly to an unwritten Daily Document without creating an empty file', async () => {
-  const box = harness()
-  boxes.push(box)
+test('back navigation returns cleanly to an unwritten Daily Document without creating an empty file', async ({ box }) => {
   writeFileSync(join(box.workspace, 'Alpha.md'), ALPHA, 'utf8')
   const { app, window } = await open(box)
 
