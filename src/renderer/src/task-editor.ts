@@ -628,6 +628,51 @@ function taskDecorations(notice: Notice): Extension {
   ]
 }
 
+/**
+ * Backspace at the start of the line below a hidden `deadline::` removes an
+ * empty line (or jumps above the hidden run) without revealing or corrupting
+ * the property line.
+ */
+function runBackspacePastProperties(view: EditorView): boolean {
+  const selection = view.state.selection.main
+  if (!selection.empty) return false
+
+  const result = backspacePastProperties(view.state.doc.toString(), selection.head)
+  if (result === null) return false
+
+  view.dispatch({
+    ...(result.changes.length > 0
+      ? {
+          changes: result.changes.map(({ from, to, insert }) => ({ from, to, insert })),
+          userEvent: 'delete.backward',
+          annotations: isolateHistory.of('full')
+        }
+      : {}),
+    selection: { anchor: result.selection },
+    scrollIntoView: true
+  })
+  return true
+}
+
+/**
+ * Delete at the end of the heading or a visible property steps over a
+ * collapsed `deadline::`/`closed::` line instead of expanding the atomic range
+ * and silently deleting it.
+ */
+function runDeletePastProperties(view: EditorView): boolean {
+  const selection = view.state.selection.main
+  if (!selection.empty) return false
+
+  const result = deletePastProperties(view.state.doc.toString(), selection.head)
+  if (result === null) return false
+
+  view.dispatch({
+    selection: { anchor: result.selection },
+    scrollIntoView: true
+  })
+  return true
+}
+
 /** Ctrl/Cmd+Enter and Ctrl/Cmd+D, plus the clickable decorations. */
 export function taskKeymap(notice: Notice): KeyBinding[] {
   return [
@@ -674,50 +719,22 @@ export function taskKeymap(notice: Notice): KeyBinding[] {
       }
     },
     {
-      // Backspace at the start of the line below a hidden `deadline::` removes
-      // an empty line (or jumps to the heading) without revealing or corrupting
-      // the property line.
+      // Cover Shift-Backspace too, which CodeMirror's default keymap would
+      // otherwise route around the hidden-property guard.
       key: 'Backspace',
-      run: (view) => {
-        const selection = view.state.selection.main
-        if (!selection.empty) return false
-
-        const result = backspacePastProperties(view.state.doc.toString(), selection.head)
-        if (result === null) return false
-
-        view.dispatch({
-          ...(result.changes.length > 0
-            ? {
-                changes: result.changes.map(({ from, to, insert }) => ({ from, to, insert })),
-                userEvent: 'delete.backward',
-                annotations: isolateHistory.of('full')
-              }
-            : {}),
-          selection: { anchor: result.selection },
-          scrollIntoView: true
-        })
-        return true
-      }
+      run: runBackspacePastProperties,
+      shift: runBackspacePastProperties
     },
+    // macOS `Ctrl-h` is the default keymap's backward-delete; keep it on the
+    // same guard.
+    { mac: 'Ctrl-h', run: runBackspacePastProperties },
     {
-      // Delete at the end of the heading or a visible property steps over a
-      // collapsed `deadline::`/`closed::` line instead of expanding the atomic
-      // range and silently deleting it.
       key: 'Delete',
-      run: (view) => {
-        const selection = view.state.selection.main
-        if (!selection.empty) return false
-
-        const result = deletePastProperties(view.state.doc.toString(), selection.head)
-        if (result === null) return false
-
-        view.dispatch({
-          selection: { anchor: result.selection },
-          scrollIntoView: true
-        })
-        return true
-      }
-    }
+      run: runDeletePastProperties
+    },
+    // macOS `Ctrl-d` is the default keymap's forward-delete; keep it on the
+    // same guard.
+    { mac: 'Ctrl-d', run: runDeletePastProperties }
   ]
 }
 

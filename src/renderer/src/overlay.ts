@@ -162,8 +162,12 @@ export class OverlayHost {
     const scrim = document.createElement('div')
     scrim.className = 'overlay-scrim'
     scrim.addEventListener('click', () => {
-      // A click outside must not hide the shell mid-write either.
-      if (this.submitting) return
+      // A click outside must not hide the shell mid-write either. Keep focus on
+      // the input so a rejected submit cannot drop the caret to `<body>`.
+      if (this.submitting) {
+        this.input?.focus()
+        return
+      }
       this.close()
     })
 
