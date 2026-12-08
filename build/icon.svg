@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" fill="none">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#141413"/>
+      <stop offset="1" stop-color="#1c1c1a"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.05"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="20" stdDeviation="24" flood-color="#000000" flood-opacity="0.45"/>
+    </filter>
+    <clipPath id="tile-clip">
+      <rect x="100" y="100" width="824" height="824" rx="185"/>
+    </clipPath>
+  </defs>
+
+  <!-- Dock-weight soft drop shadow behind the squircle -->
+  <g filter="url(#shadow)">
+    <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#tile)"/>
+  </g>
+
+  <!-- Subtle top-down depth -->
+  <g clip-path="url(#tile-clip)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#sheen)"/>
+  </g>
+
+  <!-- Crisp inner hairline -->
+  <rect x="101" y="101" width="822" height="822" rx="184" stroke="#ffffff" stroke-opacity="0.09" stroke-width="2"/>
+
+  <!-- Color-coded outline hierarchy: H1 -> H2 -> H3 indented bars -->
+  <circle cx="302" cy="388" r="13" fill="#e0a458"/>
+  <rect x="344" y="360" width="392" height="56" rx="28" fill="#e0a458"/>
+
+  <circle cx="358" cy="512" r="13" fill="#7eb0e6"/>
+  <rect x="400" y="484" width="336" height="56" rx="28" fill="#7eb0e6"/>
+
+  <circle cx="414" cy="636" r="13" fill="#82c496"/>
+  <rect x="456" y="608" width="280" height="56" rx="28" fill="#82c496"/>
+</svg>
