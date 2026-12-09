@@ -1,16 +1,16 @@
 # orgx design
 
-> Org-mode's color-coded outline hierarchy × OpenCode's stark focus × native macOS craft.
+> Org-mode's color-coded outline hierarchy × OpenCode's cozy mono workbench × Spaceman's razor cleanliness.
 
-A calm, utilitarian instrument for thinking — never a web app in a window, never a plugin dashboard. Dark is the flagship; light is its daylight counterpart. The editor is the product, chrome recedes, and color encodes structure rather than decorating it.
+A calm, tactile builder's workbench for thinking and finishing work — never a web app in a window, never a sterile empty void, never a cluttered plugin dashboard. Dark is the flagship; light is its daylight counterpart. Cozy monospace typography gives the instrument a unified voice, structure steps inward, active **Tasks** live right beside your writing in the **Focus rail**, and checking something off feels genuinely satisfying.
 
 **Non-negotiables**
 
-- Keyboard first: every editor action has a key, and the keys for the current context live on the **Reveal line**, never in a tooltip. Overlays show only the keys that drive their own rows.
-- Typography carries hierarchy; color echoes it.
-- Motion only confirms a state change. Anything in the typing path is 0 ms.
+- Keyboard first: every action has a key, and the keys for the current context live on the **Reveal line**, never in a tooltip. Overlays show only the keys that drive their own rows.
+- Cozy Mono voice: native monospace typography carries both prose and chrome; weight, indentation, and restrained color carry hierarchy.
+- Zero typing lag; crisp tactile confirmation: typing, caret movement, folding, and outline indentation are strictly `0 ms`. Task check-off earns one quiet tactile beat (checkmark draw + soft completion pulse) — never blinking, glowing, or bouncy chrome.
 - WCAG AA: body and UI text ≥ 4.5:1, large headings and controls ≥ 3:1. `--ink-dim` is decoration, never copy.
-- System fonts, native window chrome, one stylesheet.
+- Native system fonts, native window chrome, one stylesheet, flat surfaces (no card soup).
 
 ## 1. Tokens
 
@@ -121,24 +121,24 @@ Drop these at the top of `src/renderer/src/style.css`. They replace `--paper`, `
 
 ## 2. Typography & rhythm
 
-- Prose and UI: `-apple-system, BlinkMacSystemFont, system-ui, sans-serif`. Mono for `#`, States, `deadline::`, inline code, and keycaps: `ui-monospace, "SF Mono", "JetBrains Mono", monospace`. No loaded fonts, no `-webkit-font-smoothing`: native smoothing keeps stroke weight and contrast intact.
-- Body 16px, line-height 1.6, measure 68ch. Headings line-height 1.3. Dates, counts, and deadlines use `font-variant-numeric: tabular-nums`.
-- Editor column centered with at least 32px horizontal breathing room and `padding-bottom: 45vh`, so typing never meets the window edge.
-- Chrome 13px/1.35, sidebar rows included. Keycaps 11px. Metadata 12px.
-- Inline **Title** above the editor: 1.75rem, 700, tracking −0.025em. **Daily Document** subtitle: date in muted mono, 12px, tabular.
+- **Cozy Mono everywhere:** `ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace` across editor prose, headings, **Focus rail**, tabs, badges, and keycaps. No loaded web fonts, no `-webkit-font-smoothing` overrides: native smoothing keeps stroke weight and contrast intact.
+- Body 14px–15px (cozy readable mono), line-height 1.6, measure up to 68ch in single-column Zen mode and fluid inside the left workbench pane. Headings line-height 1.35. Dates, counts, progress meters, and deadlines use `font-variant-numeric: tabular-nums`.
+- Left pane has comfortable horizontal breathing room (`18px–24px`) and bottom scroll clearance (`padding-bottom: 35vh`), so typing never meets the window edge.
+- Chrome and rail rows 12px/1.38. Keycaps 10px. Section labels and metadata 10px–11px uppercase tracked.
+- Inline **Title** above a topic **Document**: 1.25rem, 700, tracking −0.02em, with its quiet Workspace path below in `--ink-dim`. **Stream** day headers (`TODAY · THU DEC 10`, `YESTERDAY · WED DEC 9`) sit in 11px bold uppercase tracked mono (`--accent` for Today, `--ink-muted` for earlier days) with the `YYYY-MM-DD.md` filename muted at right.
 - Paragraph breaks stay blank lines in the buffer; no paragraph margins, so every line keeps the same rhythm and the caret never lands off-grid. No justification, no centering.
 - Headings get `text-wrap: balance`; prose gets `text-wrap: pretty`.
 
 | Level | Size | Weight | Tracking | Space above | Space below |
 | --- | --- | --- | --- | --- | --- |
-| `#` | 1.35rem | 700 | −0.02em | 1.25em | 0.4em |
-| `##` | 1.15rem | 650 | −0.015em | 1em | 0.35em |
-| `###` | 1.02rem | 600 | normal | 0.75em | 0.3em |
-| `####`–`######` | 0.95rem | 600 | normal | 0.6em | 0.25em |
+| `#` | 1.15rem | 700 | −0.015em | 1.0em | 0.3em |
+| `##` | 1.05rem | 650 | −0.01em | 0.85em | 0.25em |
+| `###` | 0.98rem | 600 | normal | 0.65em | 0.2em |
+| `####`–`######` | 0.94rem | 600 | normal | 0.55em | 0.2em |
 
-Apply these as padding on the heading line, never as margins. Space above is always at least twice the space below. Levels 4–6 share one size; level 4 is violet, levels 5–6 are rose, and only the hash count separates 5 from 6. Below `###`, color and the rail carry the level; size stops shrinking so deep Nodes stay readable.
+Apply these as padding on the heading line, never as margins. Space above is always at least twice the space below. Levels 4–6 share one size; level 4 is violet, levels 5–6 are rose, and only the hash count and indentation separate 5 from 6.
 
-**Hanging `#` rail.** Keep hashes as editable buffer text and wrap the run in a decoration, never a widget that hides source: `display: inline-block; width: 6ch; margin-right: 0.5ch; text-align: right;` mono 400, `--ink-dim`. A level-1 `#` sits at the right edge of the rail, so every title begins on the same left rail. No second gutter, no indent guides.
+**Inward outline indentation.** Deeper **Nodes** step *inward* (to the right) proportionally to their level — `#` starts at `0`, `##` steps inward by one indent token (`--outline-indent`, ~`1.25rem`), `###` by two steps, up to level 6. Heading `#` hashes remain editable buffer text, **left-aligned** at the heading's indented start in `--ink-dim` followed by a small gap before the title (never right-aligned in an outward-growing rail). Body lines and visible **Property** lines belonging to a **Node** align cleanly beneath their owning **Node**; preamble lines before the first heading remain unindented at level 0. All indentation is purely visual CSS presentation — zero spaces are written to `.md` files. No vertical indent guide lines.
 
 ## 3. Window & layout
 
@@ -146,19 +146,24 @@ Electron window:
 
 ```ts
 titleBarStyle: 'hiddenInset',
-trafficLightPosition: { x: 16, y: 16 },
+trafficLightPosition: { x: 16, y: 12 },
 backgroundColor: '#141413' // '#fcfbf8' in light
 ```
 
-- A 48px top strip is the drag region (`-webkit-app-region: drag`). Every control inside it is `no-drag`. No custom title text, no fake traffic lights.
-- **Sidebar** is `--sidebar-width` (228px), `--sidebar`, 1px `--hairline` right edge, 48px top clearance for traffic lights. Starts collapsed; the choice is remembered. No canvas gutter — the hairline is the separation.
-- Sidebar sections: `TODAY`, `AGENDA`, `DOCUMENTS`. Labels are 11px, uppercase, 0.06em tracking, `--ink-muted`. Rows are 28px, 13px, 12px inset, 4px radius; hover `--hover`. The current row is `--active` fill with `--ink` at 600, and nothing else. Titles truncate with ellipsis.
-- Sidebar toggle: 24×24 hit area, 14px hairline icon, `--ink-muted`, in the top strip. Shortcut `⌘\`.
-- **Editor canvas:** centered 68ch column, 24px top padding. Inline Title line, hairline divider only on hover/focus, then CodeMirror. No boxed title input, and nothing in the file repeats the Title. An editable Title renames the Document once on commit (`↵` or blur), never per keystroke; the Daily Document's date Title is read-only.
-- **Backlinks** sit below editor content, separated by `--hairline`. Collapsed by default; header `BACKLINKS 3` in 11px uppercase tracked mono with the chevron on the left. Rows show source Title, Node heading, and a one-line snippet.
-- **Reveal line:** 36px, top `--hairline`, 12px, `--canvas`. Left: save state. Right: 3–4 keycap hints. Transient notices replace the hints, clear on the next keystroke or after 4s, and never wrap: truncate hints at narrow widths. Unavailable actions are absent, never shown disabled.
-- At the Daily Document's read-only Title, clicking puts a one-line explanation on the Reveal line, not a dialog.
-- Only the editor, Agenda, and overlay lists scroll; the window and sidebar never do.
+- **Whisper-thin top bar (36px–40px drag strip):** `-webkit-app-region: drag` with `no-drag` on interactive controls. Left (after traffic lights): clean inline **Document** tabs (`Stream` with a subtle static `--accent` dot, plus active/recent topic **Documents**, switchable via click or `⌘1`–`⌘5`). Right: a quiet tabular completion meter (`■□□□ 1/4`, green filled squares, dimmed empty squares) and the **Focus rail** toggle (`⌘\`). No custom window title text, no chunky stacked header rows.
+- **Two-pane Split-Stream Workbench (default):**
+  - **Left pane (primary canvas, `~1.6fr`):**
+    - **Stream view (default on launch & `⌘T`):** A continuous vertical scroll of recent **Daily Documents** — `TODAY` at the top marked with a crisp 2px `--accent` left rule and an inline `# jot...` quick-entry prompt, followed seamlessly by `YESTERDAY` and recent days marked with 2px `--hairline` left rules. Each day remains its own plain `YYYY-MM-DD.md` file on disk; scrolling seamlessly shows recent context without opening a sidebar or switching files.
+    - **Document view (topic Document):** Opening a topic **Document** (via top tab, `[[Link]]`, or `⌘K`) shows its inline editable Title, muted relative filename, a quiet `← Stream` pill, the CodeMirror outline editor, and collapsed **Backlinks** below (`--hairline` separator).
+  - **Right pane (**Focus rail**, `~1fr` / `clamp(260px, 34%, 340px)`, `--sidebar`, 1px `--hairline` left edge):**
+    - Open by default; toggleable to single-column Focus/Zen mode with `⌘\` (choice remembered).
+    - Strictly flat layout — no nested boxes, no `NOW` cards, no glowing/blinking dots, no per-row clutter buttons.
+    - Top: `FOCUS` header with remaining count, followed by one flat inline `+ Add task...` input (`↵` captures straight into Today using the same natural-language date parser as `⌘N`, no `# TODO` syntax needed).
+    - Below: flat list of open **Tasks** (`TODAY` / `OVERDUE` / `NEXT`), each with a crisp 15×15 rounded-square checkbox (`4px` radius), title, quiet date badge, and source Document name. Below open tasks sits `DONE TODAY` (muted + strikethrough). When open tasks hit zero, show a calm single-line `All clear · <Day> ✓` state in `--done`.
+    - Clicking a checkbox toggles `TODO ↔ DONE` immediately with tactile confirmation (checkmark draw + soft `--done-tint` row pulse + top-bar `■□□□` tick-up). Clicking the task title jumps straight to its **Node** in the left pane.
+- **Navigation & Workspace Documents:** `⌘K` (unified Switcher) remains the primary fast jump across all Documents and Nodes; full **Agenda** (`⌘⇧A`) remains available for deeper triage (`LATER`, `UNDATED`, `NEEDS FIX`, `Done` tab, explicit `Close`, inline reschedule `D`).
+- **Reveal line:** 30px–32px, top `--hairline`, 11px mono, `--sidebar`. Left: 6px `--done` save dot and `Saved · plain .md` (or `--danger` error). Right: 3–4 keycap hints (`⌘T Stream`, `⌘K Switch`, `⌘⇧Space Capture`). Transient notices replace hints, clear on next keystroke or 4s, and never wrap. Unavailable actions are absent, never shown disabled.
+- Only the left pane, **Focus rail**, Agenda, and overlay lists scroll; the outer window shell never does.
 
 ## 4. Components
 
@@ -227,23 +232,23 @@ One shell for all three:
 
 | Action | Timing |
 | --- | --- |
-| Keystroke, caret, fold/unfold, State toggle, deadline commit, palette row selection, Agenda navigation | 0 ms |
-| Sidebar toggle, overlay enter, hover, banner appearance | 110 ms `--ease-out` |
+| Keystroke, caret, fold/unfold, outline indent/reorder, deadline commit, palette row selection, Agenda navigation | 0 ms |
+| Focus rail toggle, overlay enter, hover, banner appearance | 110 ms `--ease-out` |
+| Task check-off confirmation (checkbox SVG tick draw + soft row completion pulse) | 180–420 ms `--ease-out` (instant under `prefers-reduced-motion`) |
 
-- No motion delays input or navigation; no spring, bounce, overshoot, or parallax. Under `prefers-reduced-motion: reduce`, all durations are 0 ms and `scroll-behavior: auto`.
+- No motion delays input or navigation; no continuous blinking, pulsing, glowing, confetti, bounce, or parallax. Under `prefers-reduced-motion: reduce`, all durations are 0 ms and `scroll-behavior: auto`.
 
 ## 6. Never
 
-- Gradients, glow, neon, glassmorphism, backdrop blur.
+- Gradients, glow, neon, blinking/pulsing status indicators, glassmorphism, backdrop blur.
 - Any shadow besides `--shadow-overlay`.
-- Card soup: no rounded cards for sidebar items, results, Agenda rows, or Backlinks.
-- Borders thicker than 1px except the 2px focus ring.
-- Bars down one side of a row; selection and alerts use a fill, a full border, or a leading mark.
+- Card soup: no rounded cards or bordered callout boxes inside the Focus rail, sidebar items, results, Agenda rows, or Backlinks.
+- Borders thicker than 1px except the 2px focus ring and the 2px Stream day-block left rule.
 - Emoji as icons; raw Unicode fold arrows (`▾`, `▸`); icon fonts.
 - Modals, `alert`/`confirm`/`prompt`, sheets, drawers, wizards, onboarding tours.
-- Spinners, skeletons, progress bars, artificial latency, save buttons, `Synced`.
+- Spinners, skeletons, progress bars with indeterminate animation, artificial latency, save buttons, `Synced`.
 - Toast stacks, snackbars, notification badges; transient notices belong on the Reveal line.
-- Hover scale, bouncing panels, animated gradients, letter-spaced body copy, centered or justified paragraphs.
+- Hover scale, bouncing panels, animated gradients, centered or justified paragraphs.
 - A pure-black canvas, a pure-white page canvas (`--elevated` may reach `#fff`), more than four hints on the Reveal line, or `outline: none` without a visible replacement.
 - Hover-only actions, color-only status, purple as emphasis (violet belongs to heading level 4 only).
 

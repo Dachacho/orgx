@@ -59,3 +59,11 @@ _Avoid_: Help bar, status bar
 **Daily Document**:
 The **Document** belonging to one day, created the moment something is written in it.
 _Avoid_: Journal, daily note, diary
+
+**Stream**:
+The default continuous vertical view of recent **Daily Documents** (`TODAY` at the top, followed seamlessly by `YESTERDAY` and earlier days), backed directly by plain `YYYY-MM-DD.md` files on disk.
+_Avoid_: Feed, timeline, journal view
+
+**Focus rail**:
+The calm right-hand pane of the workbench showing active **Tasks**, an inline quick-add input, and today's completed **Tasks** with one-click tactile check-off. Toggleable with `⌘\`.
+_Avoid_: Todo widget, right sidebar, card panel
