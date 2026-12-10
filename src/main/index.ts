@@ -168,6 +168,7 @@ function createWindow(): void {
       // build's renderer never sees a shortened save clock.
       additionalArguments: testHooks
         ? [
+            '--orgx-test-hooks=1',
             `--orgx-save-debounce-ms=${saveTimings.saveDebounceMs}`,
             `--orgx-undo-save-delay-ms=${saveTimings.undoSaveDelayMs}`
           ]

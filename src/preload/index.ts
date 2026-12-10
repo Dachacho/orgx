@@ -61,6 +61,7 @@ const timings: SaveTimings = {
 
 const api: OrgxApi = {
   timings,
+  testHooks: process.argv.includes('--orgx-test-hooks=1'),
   launch: async (): Promise<LaunchState> => parseLaunchState(await ipcRenderer.invoke(IPC.launch)),
   bootstrap: async (): Promise<BootstrapState> =>
     parseBootstrapState(await ipcRenderer.invoke(IPC.bootstrap)),

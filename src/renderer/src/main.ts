@@ -1,12 +1,19 @@
 import type { Agenda } from '../../shared/agenda'
 import type { BootstrapState, OrgxApi, UiPrefs } from '../../shared/api'
 import {
+  createClock,
+  createTestClock,
+  millisecondsUntilNextLocalMidnight,
+  type Clock,
+  type TestClock
+} from '../../shared/clock'
+import {
   fileName,
-  formatCalendarDay,
   isDailyFilename,
   splitDocumentTitle,
   titleFromFilename
 } from '../../shared/filename'
+import { rolloverDecision } from '../../shared/rollover'
 import {
   buildFocusBoard,
   completionMeter,
@@ -103,6 +110,8 @@ type WorkbenchView = 'stream' | 'document'
 
 async function start(): Promise<void> {
   const api = bridge()
+  const testClock = api.testHooks ? createTestClock() : null
+  const clock: Clock = testClock ?? createClock()
   const launch = await api.launch()
 
   /**
@@ -239,7 +248,7 @@ async function start(): Promise<void> {
   }
 
   function todayIso(): string {
-    return formatCalendarDay(new Date())
+    return clock.today()
   }
 
   /**
@@ -403,8 +412,8 @@ async function start(): Promise<void> {
   async function renderStream(): Promise<void> {
     if (navigator === null) return
     const request = ++streamRequest
-    const now = new Date()
-    const iso = formatCalendarDay(now)
+    const now = clock.now()
+    const iso = clock.today()
     const plan = deriveStreamDays(navigator.documents(), now, pastPageSize)
     const activeIso = activeStreamIso()
     const todayActive = activeIso === iso
@@ -441,8 +450,8 @@ async function start(): Promise<void> {
     // focus back after landing in its new block.
     const hadFocus = editorElement.contains(document.activeElement)
 
-    stream.renderToday(formatStreamDayHeader(iso, now), `${iso}.md`, todayText, todayActive)
-    stream.renderDays(days, plan.hasMore)
+    stream.renderToday(formatStreamDayHeader(iso, now), `${iso}.md`, todayText, todayActive, now)
+    stream.renderDays(days, plan.hasMore, now)
     placeEditor()
     if (hadFocus) editor.focus()
     stream.setScrollTop(scrollTop)
@@ -472,7 +481,7 @@ async function start(): Promise<void> {
     meterElement.replaceChildren(...squares, count)
     meterElement.title = `${meter.done} of ${meter.total} Tasks done`
     meterElement.setAttribute('aria-label', `${meter.done} of ${meter.total} Tasks done`)
-    rail.render(board, justDoneId)
+    rail.render(board, justDoneId, clock.now())
     if (justDoneId !== null) {
       // Keep the confirmation beat through the refreshes that follow a write.
       window.setTimeout(() => {
@@ -507,7 +516,7 @@ async function start(): Promise<void> {
 
   async function addTask(line: string): Promise<boolean> {
     if (navigator === null) return false
-    const capture = taskCaptureLine(line)
+    const capture = taskCaptureLine(line, clock.now())
     if (capture === null) return false
     const written = await navigator.captureToToday(capture)
     await refreshTasks()
@@ -523,6 +532,7 @@ async function start(): Promise<void> {
     sidebar,
     backlinks,
     initialPrefs: prefs,
+    clock,
     onBackAvailability: (canGoBack) => {
       backButton.disabled = !canGoBack
     },
@@ -540,6 +550,91 @@ async function start(): Promise<void> {
       renderMeter(agenda)
     }
   })
+
+  let lastRolloverIso = todayIso()
+  let refreshedTasksIso = lastRolloverIso
+  let midnightTimer: ReturnType<typeof setTimeout> | null = null
+  let retryTimer: ReturnType<typeof setTimeout> | null = null
+  let rolloverChecking = false
+
+  function scheduleMidnight(): void {
+    if (midnightTimer !== null) clearTimeout(midnightTimer)
+    midnightTimer = window.setTimeout(() => {
+      midnightTimer = null
+      void checkRollover()
+    }, millisecondsUntilNextLocalMidnight(clock.now()))
+  }
+
+  /** The old Today has an overlay or an IME; try again without a big timer. */
+  function scheduleRolloverRetry(): void {
+    if (retryTimer !== null) return
+    retryTimer = window.setTimeout(() => {
+      retryTimer = null
+      void checkRollover()
+    }, 1000)
+  }
+
+  /**
+   * The one local-day reaction. Focus, visibility, the midnight timer and the
+   * E2E clock hook all land here. Task surfaces refresh first; then a clean
+   * Stream rolls forward, a dirty Stream relabels in place, and every other
+   * view stays exactly where the person left it.
+   */
+  async function checkRollover(): Promise<void> {
+    if (rolloverChecking) return
+    rolloverChecking = true
+
+    try {
+      const today = todayIso()
+
+      if (today !== refreshedTasksIso) {
+        await currentNavigator.value?.refreshTaskSurfaces()
+        refreshedTasksIso = today
+      }
+
+      if (today === lastRolloverIso) return
+
+      const decision = rolloverDecision({
+        view: agendaVisible ? 'agenda' : view,
+        activeIso: activeStreamIso(),
+        previousTodayIso: lastRolloverIso,
+        dirty: currentNavigator.value?.currentIsDirty() === true,
+        overlayOpen: overlay.isOpen(),
+        composing: editor.isComposing()
+      })
+
+      if (decision === 'defer') {
+        scheduleRolloverRetry()
+        return
+      }
+
+      lastRolloverIso = today
+      if (retryTimer !== null) {
+        clearTimeout(retryTimer)
+        retryTimer = null
+      }
+
+      if (decision === 'roll') {
+        await openStream()
+      } else if (decision === 'relabel') {
+        // A dirty old Today must keep a real file to live in before Stream
+        // moves the editor into its YESTERDAY block. The buffer itself stays
+        // untouched; no caret is reset and no words are discarded.
+        await currentNavigator.value?.persist()
+        await currentNavigator.value?.refreshWorkspace()
+        await renderStream()
+        reveal.flash('New day — ⌘T for Today')
+      } else if (view === 'stream') {
+        await renderStream()
+      }
+    } catch {
+      // A failed refresh must not take the workbench down; the next trigger
+      // (focus, visibility or midnight) tries again.
+    } finally {
+      rolloverChecking = false
+      scheduleMidnight()
+    }
+  }
 
   /**
    * The floating panel's commit path is this window's own `⌘N` path: a clean
@@ -568,10 +663,11 @@ async function start(): Promise<void> {
         openSearch: () => openSearch(),
         toggleSidebar: () => currentNavigator.value?.toggleSidebar()
       }),
-      onClose: () =>
-        currentNavigator.value?.isAgendaOpen() === true
-          ? agendaViewElement.focus()
-          : editor.focus()
+      onClose: () => {
+        if (currentNavigator.value?.isAgendaOpen() === true) agendaViewElement.focus()
+        else editor.focus()
+        void checkRollover()
+      }
     })
   }
 
@@ -584,10 +680,11 @@ async function start(): Promise<void> {
         },
         createDocument: (query) => void currentNavigator.value?.createAndOpen(query)
       }),
-      onClose: () =>
-        currentNavigator.value?.isAgendaOpen() === true
-          ? agendaViewElement.focus()
-          : editor.focus()
+      onClose: () => {
+        if (currentNavigator.value?.isAgendaOpen() === true) agendaViewElement.focus()
+        else editor.focus()
+        void checkRollover()
+      }
     })
   }
 
@@ -608,12 +705,14 @@ async function start(): Promise<void> {
 
     overlay.open({
       ...createCaptureConfig({
-        submit: (line) => currentNavigator.value?.captureToToday(line) ?? Promise.resolve(false)
+        submit: (line) => currentNavigator.value?.captureToToday(line) ?? Promise.resolve(false),
+        now: () => clock.now()
       }),
       onClose: () => {
         editor.restoreSelection(selection, editorScrollTop)
         if (streamScrollTop !== null) streamViewElement.scrollTop = streamScrollTop
         if (agendaScrollTop !== null) agendaViewElement.scrollTop = agendaScrollTop
+        void checkRollover()
       }
     })
   }
@@ -728,15 +827,35 @@ async function start(): Promise<void> {
   void refreshTasks()
 
   window.addEventListener('blur', () => currentNavigator.value?.flush())
-  window.addEventListener('focus', () => void currentNavigator.value?.checkExternal())
+  window.addEventListener('focus', () => {
+    void currentNavigator.value?.checkExternal()
+    void checkRollover()
+  })
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) void checkRollover()
+  })
 
   const flushBeforeWindowGoes = (): void => currentNavigator.value?.flushSync()
-  window.addEventListener('pagehide', flushBeforeWindowGoes)
-  window.addEventListener('beforeunload', flushBeforeWindowGoes)
+  const stopRolloverTimers = (): void => {
+    if (midnightTimer !== null) clearTimeout(midnightTimer)
+    if (retryTimer !== null) clearTimeout(retryTimer)
+    midnightTimer = null
+    retryTimer = null
+  }
+  window.addEventListener('pagehide', () => {
+    flushBeforeWindowGoes()
+    stopRolloverTimers()
+  })
+  window.addEventListener('beforeunload', () => {
+    flushBeforeWindowGoes()
+    stopRolloverTimers()
+  })
 
   reveal.start()
   reveal.setSaveState({ kind: 'idle' })
   editor.start()
+  // Arm the first local-midnight boundary, and catch a launch that crossed it.
+  void checkRollover()
 
   // A shortcut another app already owns is explained once, on the Reveal line.
   void api
@@ -747,6 +866,25 @@ async function start(): Promise<void> {
     .catch(() => {
       // A missing status reply changes no buffer; the rest of the app is calm.
     })
+
+  if (testClock !== null) {
+    const manual: TestClock = testClock
+    window.__orgxTestClock = {
+      now: () => clock.now().toISOString(),
+      set: async (iso) => {
+        const next = new Date(iso)
+        if (Number.isNaN(next.getTime())) throw new Error('test clock: invalid ISO date')
+        manual.set(next)
+        await checkRollover()
+        return clock.today()
+      },
+      advance: async (milliseconds) => {
+        manual.advance(milliseconds)
+        await checkRollover()
+        return clock.today()
+      }
+    }
+  }
 
   rootElement.dataset.ready = 'true'
   api.editable()

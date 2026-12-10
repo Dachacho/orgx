@@ -79,6 +79,8 @@ export interface OutlineEditor {
   snapshot: () => UndoSnapshot
   /** The buffer right now, as the bytes a save would write. */
   text: () => string
+  /** True while an IME composition owns the editor. */
+  isComposing: () => boolean
   /**
    * Replace the buffer after the disk changed under a clean editor. The
    * caret is clamped into the new text and the change never enters undo.
@@ -342,6 +344,7 @@ export function createOutlineEditor(options: OutlineEditorOptions): OutlineEdito
     },
     snapshot: () => snapshotState(view.state),
     text: () => view.state.doc.toString(),
+    isComposing: () => view.composing,
     replaceDoc: (text: string) => {
       const current = view.state.doc.toString()
       if (current === text) return

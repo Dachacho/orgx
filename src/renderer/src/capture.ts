@@ -110,6 +110,8 @@ export interface CaptureActions {
    * written, so the overlay stays open with the typed words intact.
    */
   submit: (line: string) => Promise<boolean>
+  /** The live local clock, so `tomorrow` keeps meaning the new day. */
+  now?: () => Date
 }
 
 /** The `⌘N` overlay: one input line, live State + date badges, nothing else. */
@@ -120,7 +122,7 @@ export function createCaptureConfig(actions: CaptureActions): OverlayConfig {
     placeholder: 'Capture to today…',
     revealZone: 'capture',
     badges: (query) => {
-      const parsed = parseCapture(query)
+      const parsed = parseCapture(query, actions.now?.() ?? new Date())
       if (parsed === null) return []
 
       const badges: OverlayBadge[] = []

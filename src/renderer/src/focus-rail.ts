@@ -67,7 +67,7 @@ export class FocusRail {
   }
 
   /** Draw a fresh board; `justDoneId` plays the one tactile confirmation beat. */
-  render(board: FocusBoard, justDoneId: string | null = null): void {
+  render(board: FocusBoard, justDoneId: string | null = null, now: Date = new Date()): void {
     this.count.textContent = String(board.openCount)
     this.count.setAttribute('aria-label', `${board.openCount} open Tasks`)
 
@@ -88,7 +88,7 @@ export class FocusRail {
     this.openList.replaceChildren(...openElements)
 
     this.clear.hidden = board.openCount > 0
-    this.clear.textContent = allClearLabel()
+    this.clear.textContent = allClearLabel(now)
 
     this.doneSection.hidden = board.done.length === 0
     this.doneList.replaceChildren(...board.done.map((row) => this.taskRow(row, true, justDoneId)))

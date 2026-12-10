@@ -31,13 +31,13 @@ import {
 import {
   composeDocumentText,
   fileName,
-  formatCalendarDay,
   isDailyFilename,
   needsTitleProperty,
   normalizeDisplayTitle,
   splitDocumentTitle,
   titleFromFilename
 } from '../../shared/filename'
+import type { Clock } from '../../shared/clock'
 import { createLinkResolver, type LinkTarget } from '../../shared/links'
 import { outlineHeadings } from '../../shared/markdown'
 import { AGENDA_ENTRY, createBackStack, type BackEntry } from './back-stack'
@@ -65,6 +65,8 @@ export interface NavigatorOptions {
   sidebar: Sidebar
   backlinks: BacklinksPanel
   initialPrefs: UiPrefs
+  /** The one local-calendar clock: Today paths and Agenda buckets read it. */
+  clock: Clock
   onBackAvailability: (canGoBack: boolean) => void
   /** The Agenda opened with its active and settled rows, or closed with null. */
   onAgenda: (agenda: Agenda | null) => void
@@ -132,6 +134,14 @@ export interface Navigator {
   todayDocumentPath: () => string
   /** The derived agenda, without switching the left pane to it. */
   taskBoard: () => Promise<Agenda>
+  /** Rebuild the Focus rail and an open Agenda against the live clock. */
+  refreshTaskSurfaces: () => Promise<void>
+  /** Refresh the Workspace's Document list, then chrome that depends on it. */
+  refreshWorkspace: () => Promise<void>
+  /** Write the current buffer through the one save path. */
+  persist: () => Promise<boolean>
+  /** True while the current buffer has edits the save loop has not written. */
+  currentIsDirty: () => boolean
   noteEdit: () => void
   reloadFromDisk: () => Promise<void>
   saveAsCopy: () => Promise<void>
@@ -274,7 +284,7 @@ function refusalMessage(reason: string): string {
 }
 
 export function createNavigator(options: NavigatorOptions): Navigator {
-  const { api, editor, reveal, banner, title, sidebar, backlinks } = options
+  const { api, editor, reveal, banner, title, sidebar, backlinks, clock } = options
   const backStack = createBackStack()
   const agendaReturn = createAgendaReturnTracker()
 
@@ -310,12 +320,12 @@ export function createNavigator(options: NavigatorOptions): Navigator {
   /** Today's Daily Document may not exist on disk until its first write. */
   function isTodayPath(documentPath: string): boolean {
     const name = fileName(documentPath)
-    return isDailyFilename(name) && titleFromFilename(name) === formatCalendarDay(new Date())
+    return isDailyFilename(name) && titleFromFilename(name) === clock.today()
   }
 
   /** `YYYY-MM-DD.md` beside the other Documents, created on first write. */
   function todayDocumentPath(): string {
-    return `${workspaceDir}${formatCalendarDay(new Date())}.md`
+    return `${workspaceDir}${clock.today()}.md`
   }
 
   function persistPrefs(): void {
@@ -512,7 +522,7 @@ export function createNavigator(options: NavigatorOptions): Navigator {
 
   async function loadAgenda(): Promise<Agenda> {
     try {
-      return buildAgenda(agendaSources(await api.switcherItems()))
+      return buildAgenda(agendaSources(await api.switcherItems()), clock.now())
     } catch {
       reveal.flash('Could not read the Workspace.')
       return { sections: [], rows: [], done: [], taskCount: 0 }
@@ -997,7 +1007,7 @@ export function createNavigator(options: NavigatorOptions): Navigator {
 
   /** Close one finished Task by writing `closed:: <local today>`. */
   async function closeDoneTask(row: AgendaRow): Promise<void> {
-    const isoDate = formatCalendarDay(new Date())
+    const isoDate = clock.today()
     await editAgendaRow(
       row,
       (body) => closeAgendaTask(body, row.offset, isoDate, row.title),
@@ -1026,7 +1036,7 @@ export function createNavigator(options: NavigatorOptions): Navigator {
         byDocument.set(row.documentPath, rows)
       }
 
-      const isoDate = formatCalendarDay(new Date())
+      const isoDate = clock.today()
       let closedCount = 0
       let hadConflict = false
       for (const [documentPath, rows] of byDocument) {
@@ -1135,7 +1145,7 @@ export function createNavigator(options: NavigatorOptions): Navigator {
         }
 
         const previousBody = editor.text()
-        const nextBody = appendCaptureNode(previousBody, line)
+        const nextBody = appendCaptureNode(previousBody, line, clock.now())
         if (nextBody === null || !nextBody.startsWith(previousBody)) {
           if (line.trim() !== '') reveal.flash('Add a title to capture.')
           return false
@@ -1160,7 +1170,7 @@ export function createNavigator(options: NavigatorOptions): Navigator {
       // Today's Document is elsewhere or not written yet: append on disk with
       // the atomic save path, then let the Index rescan it on the next read.
       const snapshot = await api.readDocument(documentPath)
-      const nextText = appendCaptureNode(snapshot.text, line)
+      const nextText = appendCaptureNode(snapshot.text, line, clock.now())
       if (nextText === null) {
         if (line.trim() !== '') reveal.flash('Add a title to capture.')
         return false
@@ -1249,7 +1259,7 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     await title.settle()
     if (switching) return
 
-    const day = formatCalendarDay(new Date())
+    const day = clock.today()
     if (!current.draft && current.isDaily && current.title === day) {
       leaveAgendaView()
       syncChrome()
@@ -1512,6 +1522,10 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     currentIsDaily: () => current.isDaily,
     todayDocumentPath,
     taskBoard: () => loadAgenda(),
+    refreshTaskSurfaces: () => publishTasks(),
+    refreshWorkspace: () => refreshDocuments(),
+    persist: () => flushCurrent(),
+    currentIsDirty: () => save?.isDirty() === true,
     noteEdit: () => {
       if (applyingReload || switching) return
       save?.touch()

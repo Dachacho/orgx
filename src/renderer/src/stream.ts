@@ -81,11 +81,11 @@ function lineElement(line: StreamPreviewLine): HTMLElement {
   return element
 }
 
-function renderPreview(body: HTMLElement, text: string): void {
-  body.replaceChildren(...streamPreview(text).map(lineElement))
+function renderPreview(body: HTMLElement, text: string, now: Date): void {
+  body.replaceChildren(...streamPreview(text, now).map(lineElement))
 }
 
-function dayBlock(day: StreamDayView, callbacks: StreamCallbacks): HTMLElement {
+function dayBlock(day: StreamDayView, callbacks: StreamCallbacks, now: Date): HTMLElement {
   const block = document.createElement('article')
   block.className = 'stream-day'
   block.dataset.streamDay = day.iso
@@ -115,7 +115,7 @@ function dayBlock(day: StreamDayView, callbacks: StreamCallbacks): HTMLElement {
     block.setAttribute('role', 'group')
     block.setAttribute('aria-label', `Editing ${day.header}`)
   } else {
-    renderPreview(body, day.text)
+    renderPreview(body, day.text, now)
     block.tabIndex = 0
     block.setAttribute('role', 'button')
     block.setAttribute('aria-label', `Open ${day.header}`)
@@ -177,7 +177,13 @@ export class StreamView {
     })
   }
 
-  renderToday(header: string, fileName: string, text: string, active: boolean): void {
+  renderToday(
+    header: string,
+    fileName: string,
+    text: string,
+    active: boolean,
+    now: Date = new Date()
+  ): void {
     this.todayLabel.textContent = header
     this.todayFile.textContent = fileName
     this.todayBlock.dataset.active = active ? 'true' : 'false'
@@ -185,10 +191,10 @@ export class StreamView {
     this.todayMount.hidden = !active
 
     if (active) this.todayBody.replaceChildren()
-    else renderPreview(this.todayBody, text)
+    else renderPreview(this.todayBody, text, now)
   }
 
-  renderDays(days: readonly StreamDayView[], hasMore: boolean): void {
+  renderDays(days: readonly StreamDayView[], hasMore: boolean, now: Date = new Date()): void {
     const existingActive = this.past.querySelector<HTMLElement>('.stream-day[data-active="true"]')
     const activeIso = days.find((day) => day.active)?.iso ?? null
     const reuse =
@@ -199,7 +205,7 @@ export class StreamView {
     const elements = days.map((day) =>
       reuse !== null && day.active && day.iso === activeIso
         ? reuse
-        : dayBlock(day, this.callbacks)
+        : dayBlock(day, this.callbacks, now)
     )
 
     reconcile(this.past, elements)

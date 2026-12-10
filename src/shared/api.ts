@@ -160,6 +160,8 @@ export interface OrgxApi {
    * production defaults.
    */
   timings: SaveTimings
+  /** True only in an unpackaged E2E build; enables the controllable clock. */
+  testHooks: boolean
   launch(): Promise<LaunchState>
   bootstrap(): Promise<BootstrapState>
   /**
