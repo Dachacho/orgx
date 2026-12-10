@@ -20,6 +20,8 @@ export interface UndoStore {
   /** The last snapshot for a document, or null when there is none usable. */
   load(documentPath: string): unknown | null
   save(documentPath: string, state: unknown): void
+  /** Forget a Document that is no longer in the Workspace. */
+  remove(documentPath: string): void
   /** Evict the oldest snapshots beyond the retention count. */
   prune(): void
 }
@@ -66,6 +68,10 @@ export function createUndoStore(directory: string, options: { keep?: number } = 
 
       writeFileSync(temporary, payload, 'utf8')
       renameSync(temporary, file)
+    },
+
+    remove(documentPath) {
+      rmSync(fileFor(documentPath), { force: true })
     },
 
     prune() {

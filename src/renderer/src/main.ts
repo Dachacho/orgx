@@ -171,6 +171,7 @@ async function start(): Promise<void> {
 
   const sidebar = new Sidebar(sidebarElement, sidebarListElement, sidebarToggleElement, {
     onOpen: (documentPath) => void navigator?.navigate(documentPath),
+    onTrash: (documentPath) => void navigator?.trash(documentPath),
     onToday: () => void openStream(),
     onAgenda: () => void navigator?.openAgenda(),
     onToggle: (collapsed) => navigator?.setSidebarCollapsed(collapsed)
@@ -668,7 +669,20 @@ async function start(): Promise<void> {
         openSearch: () => openSearch(),
         toggleSidebar: () => currentNavigator.value?.toggleSidebar(),
         moveNode: () => openRefile(),
-        canMoveNode: () => editorActive
+        canMoveNode: () => editorActive,
+        trashDocument: () => {
+          const documentPath = currentNavigator.value?.currentDocumentPath() ?? null
+          if (documentPath !== null) void currentNavigator.value?.trash(documentPath)
+        },
+        // Only a persisted, non-daily topic Document can be trashed from here:
+        // Stream's Today may not exist yet, and a draft has no path at all.
+        canTrashDocument: () => {
+          const nav = currentNavigator.value
+          if (nav === null) return false
+          const documentPath = nav.currentDocumentPath()
+          if (documentPath === null || nav.currentIsDaily()) return false
+          return nav.documents().some((document) => document.documentPath === documentPath)
+        }
       }),
       onClose: () => {
         if (currentNavigator.value?.isAgendaOpen() === true) agendaViewElement.focus()

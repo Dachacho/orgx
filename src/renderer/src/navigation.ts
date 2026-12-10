@@ -121,6 +121,8 @@ export interface Navigator {
   createDraft: () => Promise<void>
   /** Commit the Inline Title: rename, or create a draft's file. */
   commitTitle: (title: string) => Promise<TitleCommitResult>
+  /** Move a topic Document to the OS Trash and sync the whole workbench. */
+  trash: (documentPath: string) => Promise<boolean>
   /** Follow a `[[...]]` Link, creating a missing Document when asked. */
   followLink: (target: LinkTarget) => Promise<void>
   /** Jump to the Document and line a Backlink came from. */
@@ -1503,6 +1505,81 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     return 'ok'
   }
 
+  async function trash(documentPath: string): Promise<boolean> {
+    if (switching) return false
+    if (isDailyFilename(fileName(documentPath))) return false
+
+    await title.settle()
+    if (switching) return false
+
+    // Only the open Document can have a pending debounce or in-flight write.
+    // Flush it first so the Trash receives the words the person can see, then
+    // cancel the timers before the file leaves the Workspace.
+    const active = current.documentPath === documentPath && !current.draft
+
+    switching = true
+    let result: Awaited<ReturnType<OrgxApi['trashDocument']>> | null = null
+    try {
+      if (active) {
+        if (!(await flushCurrent())) return false
+        save?.cancel()
+        undo?.cancel()
+      }
+
+      result = await api.trashDocument(documentPath)
+      if (result.kind === 'refused') {
+        reveal.flash(
+          result.reason === 'daily'
+            ? 'Daily Documents cannot be moved to Trash.'
+            : 'That Document is no longer on disk.'
+        )
+        return false
+      }
+
+      // The file is safely reversible in the OS Trash. Drop every reference to
+      // it before any surface redraws: recents, the back stack and, when it was
+      // open, the editor's controller and current Document.
+      backStack.remove(documentPath)
+      prefs = {
+        ...prefs,
+        recentDocuments: prefs.recentDocuments.filter((path) => path !== documentPath)
+      }
+      persistPrefs()
+
+      if (active) {
+        save = null
+        undo = null
+        current = {
+          documentPath: null,
+          title: '',
+          titleProperty: null,
+          isDaily: false,
+          draft: false
+        }
+      }
+    } catch (error) {
+      reveal.flash(`Could not move that Document to Trash — ${reasonOf(error)}`)
+      return false
+    } finally {
+      switching = false
+    }
+
+    if (result === null || result.kind !== 'trashed') return false
+
+    if (active) {
+      // Stream is the calm home after the open Document leaves: Today at the
+      // top, the editor ready, and no dead breadcrumb into a missing file.
+      await openToday()
+    } else {
+      await refreshDocuments()
+      await publishTasks()
+      syncChrome()
+    }
+
+    reveal.flash(`Moved "${result.title}" to Trash`)
+    return true
+  }
+
   async function back(): Promise<void> {
     if (switching) return
     await title.settle()
@@ -1605,6 +1682,7 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     captureToToday,
     createDraft,
     commitTitle,
+    trash,
     followLink,
     openBacklink,
     back,

@@ -35,6 +35,8 @@ export interface BackStack {
   clear(): void
   /** A Document was renamed; entries for the old path must follow it. */
   remap(oldPath: string, newPath: string): void
+  /** A Document moved to the Trash; never offer to return to it. */
+  remove(documentPath: string): void
 }
 
 export const BACK_STACK_LIMIT = 50
@@ -83,6 +85,12 @@ export function createBackStack(limit = BACK_STACK_LIMIT): BackStack {
     remap(oldPath, newPath) {
       for (const entry of entries) {
         if (entry.documentPath === oldPath) entry.documentPath = newPath
+      }
+    },
+
+    remove(documentPath) {
+      for (let index = entries.length - 1; index >= 0; index -= 1) {
+        if (entries[index]!.documentPath === documentPath) entries.splice(index, 1)
       }
     }
   }

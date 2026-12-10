@@ -1,6 +1,6 @@
 import { app, BrowserWindow, globalShortcut, ipcMain, nativeTheme, screen, shell } from 'electron'
-import { appendFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { appendFileSync, mkdirSync, renameSync } from 'node:fs'
+import { basename, join } from 'node:path'
 import { IPC, isDocumentStamp, parseRefileNodeRequest, parseUiPrefs } from '../shared/api'
 import { appendCaptureNode } from '../renderer/src/capture'
 import {
@@ -23,6 +23,7 @@ import {
   type OpenedWorkspace
 } from './session'
 import { writeStartupLog } from './startup'
+import { trashDocument, type TrashItem } from './trash'
 import { createUndoStore } from './undo-store'
 import { ensureWelcomeDocument } from './welcome'
 import { createConfigStore, resolveDailyDocument } from './workspace'
@@ -36,6 +37,30 @@ const testHooks = !app.isPackaged
 const saveTimings = resolveSaveTimings(testHooks, process.env)
 /** E2E asks for real dispatch without launching the system browser. */
 const externalUrlLog = testHooks ? (process.env.ORGX_EXTERNAL_URL_LOG ?? '') || null : null
+/** E2E redirects the move into a temp folder instead of the machine's Trash. */
+const trashDir = testHooks ? (process.env.ORGX_TRASH_DIR ?? '') : ''
+
+/**
+ * The real OS Trash in a shipped build. Tests that name a folder use it as a
+ * deterministic, reversible stand-in; a headless machine whose OS Trash is
+ * unavailable falls back to a per-process temp folder instead of unlink.
+ */
+const trashItem: TrashItem = async (documentPath) => {
+  if (trashDir !== '') {
+    mkdirSync(trashDir, { recursive: true })
+    renameSync(documentPath, join(trashDir, basename(documentPath)))
+    return
+  }
+
+  try {
+    await shell.trashItem(documentPath)
+  } catch (error) {
+    if (!testHooks) throw error
+    const fallback = join(app.getPath('temp'), `orgx-trash-${process.pid}`)
+    mkdirSync(fallback, { recursive: true })
+    renameSync(documentPath, join(fallback, basename(documentPath)))
+  }
+}
 
 if (testHooks && process.env.ORGX_USER_DATA) app.setPath('userData', process.env.ORGX_USER_DATA)
 
@@ -367,6 +392,19 @@ function registerIpc(): void {
     }
     const workspace = await requireOpened()
     return renameDocument(workspace.workspace, documentPath, title)
+  })
+
+  ipcMain.handle(IPC.trash, async (_event, documentPath: unknown) => {
+    if (typeof documentPath !== 'string') throw new Error('doc:trash expects a path')
+    const workspace = await requireOpened()
+
+    return trashDocument({
+      workspace: workspace.workspace,
+      documentPath,
+      trashItem,
+      index: index(),
+      undoStore
+    })
   })
 
   ipcMain.handle(IPC.refile, async (_event, request: unknown) => {

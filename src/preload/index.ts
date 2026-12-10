@@ -16,6 +16,7 @@ import {
   parseRenameDocumentResult,
   parseSearchRecords,
   parseSwitcherRecords,
+  parseTrashDocumentResult,
   parseUiPrefs,
   type BacklinkRecord,
   type BootstrapState,
@@ -36,6 +37,7 @@ import {
   type RenameDocumentResult,
   type SearchRecord,
   type SwitcherRecord,
+  type TrashDocumentResult,
   type UiPrefs
 } from '../shared/api'
 import {
@@ -114,6 +116,8 @@ const api: OrgxApi = {
     title: string
   ): Promise<RenameDocumentResult> =>
     parseRenameDocumentResult(await ipcRenderer.invoke(IPC.rename, documentPath, title)),
+  trashDocument: async (documentPath: string): Promise<TrashDocumentResult> =>
+    parseTrashDocumentResult(await ipcRenderer.invoke(IPC.trash, documentPath)),
   refileNode: async (request: RefileNodeRequest): Promise<RefileNodeResult> =>
     parseRefileNodeResult(await ipcRenderer.invoke(IPC.refile, request)),
   readPrefs: async (): Promise<UiPrefs> => parseUiPrefs(await ipcRenderer.invoke(IPC.prefsRead)),

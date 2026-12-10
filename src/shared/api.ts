@@ -123,6 +123,13 @@ export type RenameDocumentResult =
   | { kind: 'renamed'; documentPath: string; title: string; stamp: DocumentStamp }
   | { kind: 'refused'; reason: RenameRefusalReason }
 
+export type TrashRefusalReason = 'daily' | 'invalid' | 'missing'
+
+/** Moving a topic Document to the OS Trash, which is always reversible. */
+export type TrashDocumentResult =
+  | { kind: 'trashed'; documentPath: string; title: string }
+  | { kind: 'refused'; reason: TrashRefusalReason }
+
 /** The light UI state that belongs to the app, never to the Workspace. */
 export interface UiPrefs {
   sidebarCollapsed: boolean
@@ -218,6 +225,12 @@ export interface OrgxApi {
   createDocument(title: string, text: string): Promise<CreateDocumentResult>
   /** Rename a Document with one filesystem rename. */
   renameDocument(documentPath: string, title: string): Promise<RenameDocumentResult>
+  /**
+   * Move a topic Document to the OS Trash. Daily Documents, paths outside the
+   * Workspace and a missing file are refused cleanly; nothing is ever
+   * permanently unlinked.
+   */
+  trashDocument(documentPath: string): Promise<TrashDocumentResult>
   /**
    * Write a moved Node into its destination first. Main creates the Document
    * when asked, applies the pure insertion and refreshes the Index before the
@@ -571,6 +584,28 @@ export function parseRenameDocumentResult(input: unknown): RenameDocumentResult 
   }
 }
 
+const TRASH_REFUSAL_REASONS: readonly TrashRefusalReason[] = ['daily', 'invalid', 'missing']
+
+export function parseTrashDocumentResult(input: unknown): TrashDocumentResult {
+  if (!isRecord(input)) throw new Error('trash: expected an object')
+
+  if (input.kind === 'refused') {
+    const reason = input.reason
+    if (!TRASH_REFUSAL_REASONS.some((candidate) => candidate === reason)) {
+      throw new Error('trash: unknown refusal reason')
+    }
+    return { kind: 'refused', reason: reason as TrashRefusalReason }
+  }
+
+  if (input.kind !== 'trashed') throw new Error('trash: kind must be "trashed" or "refused"')
+
+  return {
+    kind: 'trashed',
+    documentPath: requireString(input, 'documentPath', 'trash'),
+    title: requireString(input, 'title', 'trash')
+  }
+}
+
 export function parseUiPrefs(input: unknown): UiPrefs {
   if (!isRecord(input)) throw new Error('prefs: expected an object')
   if (typeof input.sidebarCollapsed !== 'boolean') {
@@ -677,6 +712,7 @@ export const IPC = {
   backlinks: 'nav:backlinks',
   create: 'doc:create',
   rename: 'doc:rename',
+  trash: 'doc:trash',
   refile: 'doc:refile',
   prefsRead: 'prefs:read',
   prefsWrite: 'prefs:write',

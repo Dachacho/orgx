@@ -9,6 +9,7 @@ import {
   parseRenameDocumentResult,
   parseSearchRecords,
   parseSwitcherRecords,
+  parseTrashDocumentResult,
   parseUiPrefs
 } from '../../src/shared/api'
 
@@ -150,6 +151,20 @@ describe('navigation payloads across IPC', () => {
       reason: 'collision'
     })
     expect(() => parseRenameDocumentResult({ kind: 'refused', reason: 'bored' })).toThrow(/reason/)
+  })
+
+  it('parses a Trash move and its refusals', () => {
+    expect(
+      parseTrashDocumentResult({ kind: 'trashed', documentPath: '/ws/Alpha.md', title: 'Alpha' })
+    ).toEqual({ kind: 'trashed', documentPath: '/ws/Alpha.md', title: 'Alpha' })
+    expect(parseTrashDocumentResult({ kind: 'refused', reason: 'daily' })).toEqual({
+      kind: 'refused',
+      reason: 'daily'
+    })
+    expect(() => parseTrashDocumentResult({ kind: 'refused', reason: 'bored' })).toThrow(/reason/)
+    expect(() => parseTrashDocumentResult({ kind: 'trashed', title: 'Alpha' })).toThrow(
+      /documentPath/
+    )
   })
 
   it('parses prefs and refuses a malformed recents list', () => {

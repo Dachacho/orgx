@@ -71,6 +71,18 @@ describe('createBackStack', () => {
     expect(stack.pop()).toEqual(entry('/ws/new.md', 1, 2))
   })
 
+  it('drops every entry for a Document moved to the Trash', () => {
+    const stack = createBackStack()
+    stack.push(entry('/ws/alpha.md', 1, 2))
+    stack.push(entry('/ws/beta.md', 3, 4))
+    stack.push(entry('/ws/alpha.md', 5, 6))
+
+    stack.remove('/ws/alpha.md')
+
+    expect(stack.size()).toBe(1)
+    expect(stack.pop()).toEqual(entry('/ws/beta.md', 3, 4))
+  })
+
   it('clears every entry', () => {
     const stack = createBackStack()
     stack.push(entry('/ws/a.md'))

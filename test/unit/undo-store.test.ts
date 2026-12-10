@@ -105,6 +105,17 @@ describe('createUndoStore', () => {
     expect(store.load('/notes/day.md')).toBeNull()
   })
 
+  it('forgets one Document without touching the others', () => {
+    const store = createUndoStore(directory)
+    store.save('/notes/day.md', { doc: 'day' })
+    store.save('/notes/other.md', { doc: 'other' })
+
+    store.remove('/notes/day.md')
+
+    expect(store.load('/notes/day.md')).toBeNull()
+    expect(store.load('/notes/other.md')).toEqual({ doc: 'other' })
+  })
+
   it('never leaves a partially written snapshot behind', () => {
     const store = createUndoStore(directory)
     store.save('/notes/day.md', { doc: 'hello' })

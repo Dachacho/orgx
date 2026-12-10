@@ -114,6 +114,8 @@ export interface WorkspaceIndex {
   switcherItems(): SwitcherItem[]
   search(query: string): SearchHit[]
   lookup(documentPath: string): IndexedDocument | null
+  /** Drop one Document from the cache after it moves out of the Workspace. */
+  remove(documentPath: string): void
   documentCount(): number
   /** Every Document and Node heading the Link editor can offer. */
   linkTargets(): LinkTargetRecord[]
@@ -585,6 +587,16 @@ export function createWorkspaceIndex(options: WorkspaceIndexOptions): WorkspaceI
     return documents.find((document) => document.documentPath === documentPath) ?? null
   }
 
+  /**
+   * A Document left the Workspace (moved to the Trash). Rescan first so any
+   * other on-disk change is folded in, then write the cache without it.
+   */
+  function remove(documentPath: string): void {
+    scan()
+    if (cached === null) return
+    if (cached.delete(documentPath)) saveCache([...cached.values()])
+  }
+
   function documentCount(): number {
     return scan().length
   }
@@ -604,6 +616,7 @@ export function createWorkspaceIndex(options: WorkspaceIndexOptions): WorkspaceI
     switcherItems,
     search,
     lookup,
+    remove,
     documentCount,
     linkTargets,
     backlinks

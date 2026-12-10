@@ -31,6 +31,8 @@ export interface Harness {
   pickLog: string
   /** Where a test build records external URL dispatches instead of opening one. */
   externalUrlLog: string
+  /** Where a test build moves a trashed Document instead of the real OS Trash. */
+  trashDir: string
   saveDebounceMs: number
   undoSaveDelayMs: number
 }
@@ -54,6 +56,7 @@ export function harness(options: HarnessOptions = {}): Harness {
     userData,
     pickLog: join(root, 'pick.log'),
     externalUrlLog: join(root, 'external-urls.log'),
+    trashDir: join(root, 'trash'),
     saveDebounceMs: options.saveDebounceMs ?? FAST_TIMER_MS,
     undoSaveDelayMs: options.undoSaveDelayMs ?? FAST_TIMER_MS
   }
@@ -93,6 +96,7 @@ export function launch(
     ORGX_WORKSPACE_DIR: workspace,
     ORGX_PICK_LOG: box.pickLog,
     ORGX_EXTERNAL_URL_LOG: box.externalUrlLog,
+    ORGX_TRASH_DIR: box.trashDir,
     ORGX_TEST_UNFOCUSED: '1',
     ORGX_HEADLESS: '1',
     ORGX_SAVE_DEBOUNCE_MS: String(box.saveDebounceMs),
