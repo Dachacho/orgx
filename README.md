@@ -4,6 +4,8 @@ orgx is a local-first outline and task workbench for macOS. You open a folder as
 
 Everything you write stays in `.md` files in that folder. There is no database, no hidden app state in the Workspace, and no proprietary format. Copy the folder and you have taken your writing with you.
 
+![orgx Stream and Focus rail](docs/media/stream.png)
+
 ## Status
 
 orgx is an early 0.1 build. It is macOS-only, packaged builds are unsigned, and there is no sync, plugin system, or mobile client yet. The Markdown format is intentionally plain and stable; the app around it is still changing.
@@ -48,7 +50,9 @@ orgx is an early 0.1 build. It is macOS-only, packaged builds are unsigned, and 
 | `⌘⌥←` / `⌘⌥→` | Fold / unfold every Node |
 | `Enter` | Continue the current list |
 
-In the Agenda: `↑` / `↓` move, `↵` opens, `D` changes the deadline, `C` closes a Done Task, and `Esc` goes back.
+In the Agenda: `↑` / `↓` move, `↵` opens, `⌘↵` toggles task state, `D` or `⌘D` changes the deadline, `C` closes a Done Task, and `Esc` goes back.
+
+![orgx Agenda](docs/media/agenda.png)
 
 ## Quick start
 

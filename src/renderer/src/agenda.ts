@@ -127,6 +127,25 @@ export class AgendaView {
   /** The one key handler the window delegates to while the Agenda is open. */
   handleKeydown(event: KeyboardEvent): boolean {
     if (!this.open) return false
+
+    const mod = isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey
+    if (mod && !event.shiftKey && !event.altKey) {
+      if (event.key === 'Enter') {
+        const row = this.rows[this.active]
+        if (row === undefined) return false
+        this.callbacks.onToggle(row)
+        return true
+      }
+
+      if (event.key === 'd' || event.key === 'D' || event.code === 'KeyD') {
+        if (this.tab !== 'open' || this.rows.length === 0) return false
+        this.beginReschedule(this.active)
+        return true
+      }
+
+      return false
+    }
+
     if (event.metaKey || event.ctrlKey || event.altKey) return false
 
     switch (event.key) {

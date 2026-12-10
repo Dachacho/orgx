@@ -262,3 +262,41 @@ test('D does nothing on the Done tab', async ({ box }) => {
 
   await app.close()
 })
+
+test('Cmd+D reschedules and Cmd+Enter toggles Task state inside Agenda', async ({ box }) => {
+  const workPath = join(box.workspace, 'Work.md')
+  writeFileSync(workPath, `# TODO Ship agenda keys\ndeadline:: ${isoDay(-2)}\n`, 'utf8')
+  const { app, window } = await open(box)
+
+  await openAgenda(window)
+  await expect(row(window, 'Ship agenda keys')).toHaveClass(/agenda-row-selected/)
+
+  await window.keyboard.press(`${mod}+d`)
+  const input = dateInput(window)
+  await expect(input).toBeVisible()
+  await expect(input).toBeFocused()
+
+  const tomorrow = isoDay(1)
+  await input.fill('tomorrow')
+  await input.press('Enter')
+
+  await expect.poll(() => readFileSync(workPath, 'utf8'), FAST_POLL).toContain(
+    `deadline:: ${tomorrow}`
+  )
+  await expect(dateInput(window)).toHaveCount(0)
+
+  await window.keyboard.press(`${mod}+Enter`)
+  await expect.poll(() => readFileSync(workPath, 'utf8'), FAST_POLL).toContain(
+    '# DONE Ship agenda keys'
+  )
+  await expect(doneTab(window)).toHaveText('Done 1')
+
+  await window.keyboard.press('ArrowRight')
+  await expect(doneTab(window)).toHaveAttribute('aria-selected', 'true')
+  await window.keyboard.press(`${mod}+Enter`)
+  await expect.poll(() => readFileSync(workPath, 'utf8'), FAST_POLL).toContain(
+    '# TODO Ship agenda keys'
+  )
+
+  await app.close()
+})
