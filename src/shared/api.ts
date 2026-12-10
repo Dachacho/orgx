@@ -95,6 +95,28 @@ export interface CreateDocumentResult {
   stamp: DocumentStamp
 }
 
+/** One Node moving into a Document, already reduced to pure text. */
+export interface RefileNodeRequest {
+  /** The destination Document, or null when a new one is being created. */
+  destinationPath: string | null
+  /** The Title to create when the destination does not exist yet. */
+  createTitle: string | null
+  /** `''` for the Document root, otherwise the target heading's full path. */
+  parentHeadingPath: string
+  /** The exact subtree bytes, extracted from the source buffer. */
+  nodeText: string
+}
+
+/** A destination written and indexed before the source is touched. */
+export interface RefileNodeResult {
+  kind: 'moved'
+  destinationDocumentPath: string
+  title: string
+  text: string
+  stamp: DocumentStamp
+}
+
+
 export type RenameRefusalReason = 'collision' | 'daily' | 'invalid' | 'missing'
 
 export type RenameDocumentResult =
@@ -194,6 +216,12 @@ export interface OrgxApi {
   createDocument(title: string, text: string): Promise<CreateDocumentResult>
   /** Rename a Document with one filesystem rename. */
   renameDocument(documentPath: string, title: string): Promise<RenameDocumentResult>
+  /**
+   * Write a moved Node into its destination first. Main creates the Document
+   * when asked, applies the pure insertion and refreshes the Index before the
+   * renderer removes the Node from the source buffer.
+   */
+  refileNode(request: RefileNodeRequest): Promise<RefileNodeResult>
   readPrefs(): Promise<UiPrefs>
   writePrefs(prefs: UiPrefs): Promise<UiPrefs>
   /**
@@ -480,6 +508,39 @@ export function parseCreateDocumentResult(input: unknown): CreateDocumentResult 
   }
 }
 
+export function parseRefileNodeRequest(input: unknown): RefileNodeRequest {
+  if (!isRecord(input)) throw new Error('refile: expected an object')
+
+  const destinationPath = input.destinationPath
+  if (destinationPath !== null && typeof destinationPath !== 'string') {
+    throw new Error('refile: destinationPath must be a string or null')
+  }
+  const createTitle = input.createTitle
+  if (createTitle !== null && typeof createTitle !== 'string') {
+    throw new Error('refile: createTitle must be a string or null')
+  }
+
+  return {
+    destinationPath,
+    createTitle,
+    parentHeadingPath: requireString(input, 'parentHeadingPath', 'refile'),
+    nodeText: requireString(input, 'nodeText', 'refile')
+  }
+}
+
+export function parseRefileNodeResult(input: unknown): RefileNodeResult {
+  if (!isRecord(input)) throw new Error('refile: expected an object')
+  if (input.kind !== 'moved') throw new Error('refile: kind must be "moved"')
+
+  return {
+    kind: 'moved',
+    destinationDocumentPath: requireString(input, 'destinationDocumentPath', 'refile'),
+    title: requireString(input, 'title', 'refile'),
+    text: requireString(input, 'text', 'refile'),
+    stamp: parseDocumentStamp(input.stamp)
+  }
+}
+
 const REFUSAL_REASONS: readonly RenameRefusalReason[] = [
   'collision',
   'daily',
@@ -614,6 +675,7 @@ export const IPC = {
   backlinks: 'nav:backlinks',
   create: 'doc:create',
   rename: 'doc:rename',
+  refile: 'doc:refile',
   prefsRead: 'prefs:read',
   prefsWrite: 'prefs:write',
   openExternalUrl: 'app:open-external-url',

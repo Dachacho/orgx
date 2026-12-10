@@ -7,6 +7,7 @@ import {
   splitDocumentTitle,
   titleFromFilename
 } from '../../shared/filename'
+import { extractNode } from '../../shared/refile'
 import {
   buildFocusBoard,
   completionMeter,
@@ -23,6 +24,7 @@ import { createOutlineEditor } from './editor'
 import { FocusRail } from './focus-rail'
 import { createNavigator, type Navigator } from './navigation'
 import { OverlayHost } from './overlay'
+import { createRefileConfig } from './refile'
 import { RevealLine } from './reveal'
 import { createSearchConfig } from './search'
 import { Sidebar } from './sidebar'
@@ -552,6 +554,9 @@ async function start(): Promise<void> {
 
   function openSwitcher(): void {
     const items = api.switcherItems()
+    // `Move Node…` belongs to the editor: opening the switcher from chrome or
+    // the Agenda must not offer to move a Node that has no caret.
+    const editorActive = editorElement.contains(document.activeElement)
     overlay.open({
       ...createSwitcherConfig({
         loadItems: () => items,
@@ -566,12 +571,47 @@ async function start(): Promise<void> {
         openAgenda: () => void currentNavigator.value?.openAgenda(),
         newDocument: () => void currentNavigator.value?.createDraft(),
         openSearch: () => openSearch(),
-        toggleSidebar: () => currentNavigator.value?.toggleSidebar()
+        toggleSidebar: () => currentNavigator.value?.toggleSidebar(),
+        moveNode: () => openRefile(),
+        canMoveNode: () => editorActive
       }),
       onClose: () =>
         currentNavigator.value?.isAgendaOpen() === true
           ? agendaViewElement.focus()
           : editor.focus()
+    })
+  }
+
+  /**
+   * `⌘⇧M`: choose a destination for the Node at the caret. The source buffer is
+   * read now, and Esc hands back the exact selection and scroll untouched.
+   */
+  function openRefile(): void {
+    if (overlay.isOpen()) return
+    if (currentNavigator.value?.isAgendaOpen() === true) return
+
+    const extraction = extractNode(editor.text(), editor.caret())
+    if (extraction.kind === 'refused') {
+      reveal.flash(extraction.message)
+      return
+    }
+
+    const selection = editor.selection()
+    const editorScrollTop = editor.scrollTop()
+    const streamScrollTop = view === 'stream' ? streamViewElement.scrollTop : null
+
+    overlay.open({
+      ...createRefileConfig({
+        loadItems: () => api.switcherItems(),
+        documents: () => currentNavigator.value?.documents() ?? [],
+        recentDocuments: () => currentNavigator.value?.recentDocuments() ?? [],
+        currentDocumentPath: () => currentNavigator.value?.currentDocumentPath() ?? null,
+        move: (destination) => void currentNavigator.value?.refile(destination)
+      }),
+      onClose: () => {
+        editor.restoreSelection(selection, editorScrollTop)
+        if (streamScrollTop !== null) streamViewElement.scrollTop = streamScrollTop
+      }
     })
   }
 
@@ -642,6 +682,21 @@ async function start(): Promise<void> {
     }
 
     if (overlay.isOpen()) return
+
+    // `⌘⇧M` moves the Node at the caret. The Agenda has its own keys and no
+    // editable caret, so the chord is ignored while it owns the canvas.
+    if (
+      mod &&
+      event.shiftKey &&
+      !event.altKey &&
+      !event.repeat &&
+      (key === 'm' || event.code === 'KeyM')
+    ) {
+      if (nav?.isAgendaOpen() === true) return
+      event.preventDefault()
+      openRefile()
+      return
+    }
 
     // `⌘1` and `⌘T` both land on Today at the top of Stream. There are no
     // shifting MRU tabs to cycle: one navigation model, one breadcrumb.
