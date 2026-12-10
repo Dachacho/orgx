@@ -1,7 +1,7 @@
 import {
+  codeFolding,
   foldEffect,
   foldService,
-  foldGutter,
   foldedRanges,
   unfoldEffect
 } from '@codemirror/language'
@@ -15,7 +15,9 @@ import {
 import {
   Decoration,
   EditorView,
+  GutterMarker,
   ViewPlugin,
+  gutter,
   type DecorationSet,
   type KeyBinding,
   type ViewUpdate
@@ -281,10 +283,11 @@ export const foldKeymap: readonly KeyBinding[] = [
   { key: 'Mod-Alt-ArrowRight', run: unfoldAllNodes, preventDefault: true }
 ]
 
-function foldMarker(open: boolean): HTMLElement {
+function foldMarker(open: boolean, level: number): HTMLElement {
   const marker = document.createElement('span')
-  marker.className = 'fold-marker'
+  marker.className = `fold-marker fold-marker-level-${level}`
   marker.dataset.folded = open ? 'false' : 'true'
+  marker.dataset.level = String(level)
   marker.title = open ? 'Fold' : 'Unfold'
   marker.setAttribute('aria-hidden', 'true')
 
@@ -301,15 +304,48 @@ function foldMarker(open: boolean): HTMLElement {
   return marker
 }
 
+class FoldGutterMarker extends GutterMarker {
+  constructor(
+    readonly open: boolean,
+    readonly level: number
+  ) {
+    super()
+  }
+
+  eq(other: FoldGutterMarker): boolean {
+    return this.open === other.open && this.level === other.level
+  }
+
+  toDOM(): HTMLElement {
+    return foldMarker(this.open, this.level)
+  }
+}
+
 const folding: Extension = [
   outlineField,
   hiddenSelections,
+  codeFolding(),
   foldService.of((state, lineStart) => {
     const heading = headingOnLine(state, lineStart)
     return heading === null ? null : foldableRange(heading)
   }),
-  foldGutter({
-    markerDOM: foldMarker,
+  gutter({
+    class: 'cm-foldGutter',
+    lineMarker(view, line) {
+      const heading = headingOnLine(view.state, line.from)
+      if (heading === null) return null
+      const range = foldableRange(heading)
+      if (range === null) return null
+      return new FoldGutterMarker(foldedRange(view.state, heading) === null, heading.level)
+    },
+    lineMarkerChange(update) {
+      return (
+        update.docChanged ||
+        update.transactions.some((tr) =>
+          tr.effects.some((effect) => effect.is(foldEffect) || effect.is(unfoldEffect))
+        )
+      )
+    },
     domEventHandlers: {
       click(view, line, event) {
         const target = event.target

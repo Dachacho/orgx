@@ -215,6 +215,39 @@ test('fold markers, folded placeholders, DONE badges and deadline chips stay cle
   await expect(placeholder).toHaveCount(0)
   await expect.poll(async () => (await measure(window)).length).toBe(5)
 
+  // Every fold chevron sits vertically centered on its heading's `#` hashes,
+  // not floating up in the asymmetric padding-top above the heading.
+  const alignment = await window.evaluate(() => {
+    const marker = document.querySelector('#editor .cm-foldGutter .fold-marker')
+    const hash = document.querySelector('#editor .cm-outline-level-1 .cm-outline-hashes')
+    if (marker === null || hash === null) return null
+    const markerRect = marker.getBoundingClientRect()
+    const hashRect = hash.getBoundingClientRect()
+    return Math.abs(
+      markerRect.top + markerRect.height / 2 - (hashRect.top + hashRect.height / 2)
+    )
+  })
+  expect(alignment).not.toBeNull()
+  expect(alignment!).toBeLessThanOrEqual(3)
+
+  // Moving the caret onto the Task heading reveals the raw `.cm-state-token`
+  // inside its own pill box (never shifted left by negative text-indent).
+  await window.locator('#editor .cm-outline-done-title').click()
+  const token = window.locator('#editor .cm-state-token')
+  await expect(token).toBeVisible()
+  const tokenBounds = await window.evaluate(() => {
+    const el = document.querySelector('#editor .cm-state-token')
+    if (el === null || el.firstChild === null) return null
+    const box = el.getBoundingClientRect()
+    const range = document.createRange()
+    range.selectNodeContents(el.firstChild)
+    const text = range.getBoundingClientRect()
+    return { boxLeft: box.left, textLeft: text.left, boxRight: box.right, textRight: text.right }
+  })
+  expect(tokenBounds).not.toBeNull()
+  expect(tokenBounds!.textLeft).toBeGreaterThanOrEqual(tokenBounds!.boxLeft)
+  expect(tokenBounds!.textRight).toBeLessThanOrEqual(tokenBounds!.boxRight)
+
   expect(readTextOrEmpty(todayFile(box.workspace))).toBe(source)
 
   await app.close()

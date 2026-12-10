@@ -1101,12 +1101,12 @@ main {
 }
 
 #editor .cm-foldGutter {
-  width: 1.75em;
+  width: 24px;
 }
 
 #editor .cm-foldGutter .cm-gutterElement {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
 }
 
@@ -1119,6 +1119,47 @@ main {
   color: var(--ink-muted);
   cursor: pointer;
   user-select: none;
+}
+
+/* Align each fold chevron with the first line of its heading, compensating for
+   the heading's asymmetric padding-top so the chevron never floats above `#`. */
+.fold-marker-level-1 {
+  margin-top: calc(1.15rem * 1 + (1.15rem * 1.35 - 24px) / 2);
+}
+
+.fold-marker-level-2 {
+  margin-top: calc(1.05rem * 0.85 + (1.05rem * 1.35 - 24px) / 2);
+}
+
+.fold-marker-level-3 {
+  margin-top: calc(0.98rem * 0.65 + (0.98rem * 1.35 - 24px) / 2);
+}
+
+.fold-marker-level-4,
+.fold-marker-level-5,
+.fold-marker-level-6 {
+  margin-top: calc(0.94rem * 0.55 + (0.94rem * 1.35 - 24px) / 2);
+}
+
+.fold-marker[data-folded='true'].fold-marker-level-1 {
+  color: var(--h1);
+}
+
+.fold-marker[data-folded='true'].fold-marker-level-2 {
+  color: var(--h2);
+}
+
+.fold-marker[data-folded='true'].fold-marker-level-3 {
+  color: var(--h3);
+}
+
+.fold-marker[data-folded='true'].fold-marker-level-4 {
+  color: var(--h4);
+}
+
+.fold-marker[data-folded='true'].fold-marker-level-5,
+.fold-marker[data-folded='true'].fold-marker-level-6 {
+  color: var(--h5);
 }
 
 .fold-marker svg {
@@ -1166,7 +1207,7 @@ main {
    the title column instead of snapping back to the left edge. */
 #editor .cm-outline-hashes {
   display: inline-block;
-  width: var(--outline-hash-width, 1.5ch);
+  width: calc(var(--outline-hashes, 1) * 1ch);
   color: var(--ink-dim);
   font-family: inherit;
   font-size: inherit;
@@ -1178,7 +1219,9 @@ main {
 }
 
 #editor .cm-outline-heading {
-  --outline-hash-width: calc(var(--outline-hashes, 1) * 1ch + 0.5ch);
+  /* Hashes plus the real buffer space after them, so wrapped lines align with
+     the title without adding an artificial gap after `#`. */
+  --outline-hash-width: calc((var(--outline-hashes, 1) + 1) * 1ch);
   padding-left: calc(var(--outline-indent) + var(--outline-hash-width));
   text-indent: calc(-1 * var(--outline-hash-width));
   font-weight: 600;
@@ -1186,14 +1229,22 @@ main {
   text-wrap: balance;
 }
 
-/* Widgets are inline-blocks too; keep the heading's negative first-line
-   indent from leaking into their own text. */
+/* Widgets and inline-block state marks inherit negative text-indent from the
+   heading line unless reset to 0. */
 #editor .state-badge,
+#editor .cm-state-token,
 #editor .deadline-chip,
 #editor .closed-chip,
 #editor .deadline-input,
 #editor .cm-foldPlaceholder {
   text-indent: 0;
+}
+
+/* The editor buffer already holds a single literal space on each side of TODO
+   and DONE; drop the extra horizontal margin so the pill aligns cleanly. */
+#editor .state-badge,
+#editor .cm-state-token {
+  margin: 0;
 }
 
 #editor .cm-outline-body {
@@ -1272,6 +1323,7 @@ main {
 }
 
 #editor .cm-foldPlaceholder {
+  margin-left: 8px;
   padding: 1px 7px;
   border: 1px solid var(--hairline);
   border-radius: 999px;
@@ -1279,6 +1331,7 @@ main {
   color: var(--ink-muted);
   font-family: ui-monospace, 'SF Mono', 'JetBrains Mono', monospace;
   font-size: 11px;
+  vertical-align: 0.08em;
 }
 
 /* Reveal line: 36px, quiet, never more than four hints at rest. */
