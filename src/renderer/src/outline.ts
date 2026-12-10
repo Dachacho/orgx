@@ -20,7 +20,11 @@ import {
   type KeyBinding,
   type ViewUpdate
 } from '@codemirror/view'
-import { outlineHeadings, type OutlineHeading } from '../../shared/markdown'
+import {
+  outlineHeadings,
+  outlineLineDepths,
+  type OutlineHeading
+} from '../../shared/markdown'
 import { nodeIndexAt } from './structure'
 
 /**
@@ -235,16 +239,38 @@ const folding: Extension = [
   })
 ]
 
-function headingDecoration(heading: OutlineHeading): Range<Decoration>[] {
-  const classes = ['cm-outline-heading', `cm-outline-level-${heading.level}`]
+function headingLineDecoration(heading: OutlineHeading): Decoration {
+  const classes = [
+    'cm-outline-heading',
+    `cm-outline-level-${heading.level}`,
+    `cm-outline-depth-${heading.level}`
+  ]
   if (heading.state === 'DONE') classes.push('cm-outline-done')
 
+  return Decoration.line({
+    class: classes.join(' '),
+    attributes: {
+      'data-outline-level': String(heading.level),
+      'data-outline-depth': String(heading.level)
+    }
+  })
+}
+
+function bodyLineDecoration(depth: number): Decoration {
+  return Decoration.line({
+    class: `cm-outline-body cm-outline-depth-${depth}`,
+    attributes: { 'data-outline-depth': String(depth) }
+  })
+}
+
+function headingMarks(heading: OutlineHeading): Range<Decoration>[] {
   const decorations: Range<Decoration>[] = [
-    Decoration.line({
-      class: classes.join(' '),
-      attributes: { 'data-outline-level': String(heading.level) }
-    }).range(heading.from),
-    Decoration.mark({ class: 'cm-outline-hashes' }).range(heading.from, heading.hashEnd)
+    // Only the hashes themselves, never the up-to-three-space indent before
+    // them, so the hash column stays a stable width.
+    Decoration.mark({ class: 'cm-outline-hashes' }).range(
+      heading.hashEnd - heading.level,
+      heading.hashEnd
+    )
   ]
 
   // Strike only the heading title text itself, never the rail, badge, keyword,
@@ -270,10 +296,24 @@ class HeadingHighlighter {
   }
 
   private build(view: EditorView): DecorationSet {
+    const headings = view.state.field(outlineField)
+    const headingByFrom = new Map(headings.map((heading) => [heading.from, heading]))
+
+    // Every line is indented by the Node that owns it: headings at their own
+    // level, their body/Properties/code at that same level, preamble at 0.
     const decorations: Range<Decoration>[] = []
-    for (const heading of view.state.field(outlineField)) {
-      decorations.push(...headingDecoration(heading))
+    for (const { from, depth } of outlineLineDepths(view.state.doc.toString(), headings)) {
+      if (depth === 0) continue
+      const heading = headingByFrom.get(from)
+      decorations.push(
+        (heading === undefined ? bodyLineDecoration(depth) : headingLineDecoration(heading)).range(
+          from
+        )
+      )
     }
+
+    for (const heading of headings) decorations.push(...headingMarks(heading))
+
     return Decoration.set(decorations, true)
   }
 }

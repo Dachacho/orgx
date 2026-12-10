@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { outlineHeadings } from '../../src/shared/markdown'
+import { outlineHeadings, outlineLineDepths } from '../../src/shared/markdown'
 
 const source = 'Intro\n# One\nbody\n## Child\nchild body\n# Two\ntail\n'
 
@@ -86,5 +86,66 @@ describe('outlineHeadings', () => {
   it('ends the last subtree at the end of a file with no trailing newline', () => {
     const [heading] = outlineHeadings('# A\nbody')
     expect(heading?.foldTo).toBe(8)
+  })
+})
+
+describe('outlineLineDepths', () => {
+  const nested = [
+    'preamble note',
+    '# One',
+    'one body',
+    '## Two',
+    'two body',
+    '### Three',
+    'id:: abc',
+    '```md',
+    '# not a heading',
+    '```',
+    '#### Four',
+    'four body',
+    '##### Five',
+    'five body',
+    '###### Six',
+    'six body',
+    ''
+  ].join('\n')
+
+  it('gives every line the depth of the Node that owns it', () => {
+    expect(outlineLineDepths(nested).map((line) => line.depth)).toEqual([
+      0, // preamble
+      1, // # One
+      1,
+      2, // ## Two
+      2,
+      3, // ### Three
+      3, // id:: is a Property of Three
+      3, // fenced code stays inside Three
+      3, // "# not a heading" inside the fence is still Three's body
+      3,
+      4, // #### Four
+      4,
+      5, // ##### Five
+      5,
+      6, // ###### Six
+      6
+    ])
+  })
+
+  it('does not let fenced code or front matter change ownership', () => {
+    const source = '---\ntitle: x\n---\n# A\n```\n# fake\n```\ntail\n'
+    expect(outlineLineDepths(source).map((line) => line.depth)).toEqual([0, 0, 0, 1, 1, 1, 1, 1])
+  })
+
+  it('reports line offsets so decorations can land on the real buffer lines', () => {
+    const depthLines = outlineLineDepths('# A\nbody\r\n## B\r\n')
+    expect(depthLines.map((line) => line.from)).toEqual([0, 4, 10])
+    expect(depthLines.map((line) => line.depth)).toEqual([1, 1, 2])
+  })
+
+  it('never rewrites the source it reads', () => {
+    const before = nested
+    outlineLineDepths(nested)
+    expect(nested).toBe(before)
+    expect(nested).not.toMatch(/^\s+#/m)
   })
 })

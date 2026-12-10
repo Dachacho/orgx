@@ -607,6 +607,37 @@ export function outlineHeadings(source: string): OutlineHeading[] {
   return outline
 }
 
+/** One buffer line's owning outline depth, for the editor's visual indent. */
+export interface OutlineLine {
+  /** Offset of the line's first character. */
+  from: number
+  /** 0 for preamble (or front matter), otherwise the owning Node's level. */
+  depth: number
+}
+
+/**
+ * The outline depth that owns every line, in line order. A heading line owns
+ * itself at its own level; the lines beneath it — body, Properties, fenced code
+ * and blank lines — belong to that same Node until the next heading takes over.
+ * Lines before the first heading are depth 0, so preamble text keeps the base
+ * left margin. This is presentation data only: the source is never rewritten.
+ *
+ * Pass the outline already parsed for this source so an editor does not parse
+ * the document twice for one edit.
+ */
+export function outlineLineDepths(
+  source: string,
+  headings: readonly OutlineHeading[] = outlineHeadings(source)
+): OutlineLine[] {
+  const depthByFrom = new Map(headings.map((heading) => [heading.from, heading.level]))
+
+  let depth = 0
+  return splitLines(source).map((line) => {
+    depth = depthByFrom.get(line.start) ?? depth
+    return { from: line.start, depth }
+  })
+}
+
 /** The heading whose line contains `offset`, or null when `offset` is elsewhere. */
 export function headingAtOffset(
   headings: readonly OutlineHeading[],
