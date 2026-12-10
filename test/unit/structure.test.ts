@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   applyEdits,
   demoteNode,
+  moveNodeDown,
+  moveNodeUp,
   newSibling,
   promoteNode,
   type StructuralResult
@@ -119,6 +121,254 @@ describe('demoteNode', () => {
     const { text } = applied(source, demoteNode(source, after(source, '# B')))
 
     expect(text).toBe('   # A\n   ## B\n')
+  })
+})
+
+describe('moveNodeUp', () => {
+  it('swaps a Node with its previous sibling, properties and body included', () => {
+    const source = [
+      '# A',
+      'a body',
+      '# B',
+      'id:: 7f3c1e2a',
+      'deadline:: 2026-12-01',
+      'b body',
+      '# C',
+      'c body',
+      ''
+    ].join('\n')
+
+    const { text } = applied(source, moveNodeUp(source, after(source, '# B')))
+
+    expect(text).toBe(
+      [
+        '# B',
+        'id:: 7f3c1e2a',
+        'deadline:: 2026-12-01',
+        'b body',
+        '# A',
+        'a body',
+        '# C',
+        'c body',
+        ''
+      ].join('\n')
+    )
+  })
+
+  it('moves a nested Node only among its own siblings', () => {
+    const source = '# Parent\n## One\none body\n## Two\ntwo body\n## Three\nthree body\n'
+
+    const { text } = applied(source, moveNodeUp(source, after(source, '## Two')))
+
+    expect(text).toBe('# Parent\n## Two\ntwo body\n## One\none body\n## Three\nthree body\n')
+  })
+
+  it('keeps grandchildren attached to the Node they belong to', () => {
+    const source = [
+      '# Parent',
+      '## A',
+      'a body',
+      '### A child',
+      'a child body',
+      '## B',
+      'id:: b1',
+      'b body',
+      '### B child',
+      'b child body',
+      '#### B grandchild',
+      'b grandchild body',
+      ''
+    ].join('\n')
+
+    const { text } = applied(source, moveNodeUp(source, after(source, '## B')))
+
+    expect(text).toBe(
+      [
+        '# Parent',
+        '## B',
+        'id:: b1',
+        'b body',
+        '### B child',
+        'b child body',
+        '#### B grandchild',
+        'b grandchild body',
+        '## A',
+        'a body',
+        '### A child',
+        'a child body',
+        ''
+      ].join('\n')
+    )
+  })
+
+  it('stops at the parent boundary instead of crossing to an uncle', () => {
+    const source = '# Parent\n## First\nbody\n# Uncle\n'
+
+    const result = moveNodeUp(source, after(source, '## First'))
+
+    expect(result).toMatchObject({ kind: 'noop' })
+    if (result?.kind !== 'noop') throw new Error('expected a no-op')
+    expect(result.message).toMatch(/first among its siblings/i)
+  })
+
+  it('adds the missing line break when the last Node has no trailing newline', () => {
+    const source = '# A\na body\n# B\nb body'
+
+    const { text } = applied(source, moveNodeUp(source, after(source, '# B')))
+
+    expect(text).toBe('# B\nb body\n# A\na body\n')
+  })
+
+  it('keeps the caret at the same relative offset inside the moved Node', () => {
+    const source = '# A\na body\n# B\nb body line\n'
+    const caret = after(source, 'b body')
+
+    const { text, selection } = applied(source, moveNodeUp(source, caret))
+
+    expect(text).toBe('# B\nb body line\n# A\na body\n')
+    expect(selection).toBe(after(text, 'b body'))
+  })
+
+  it('explains that preamble text has no Node to move', () => {
+    const source = 'intro before any heading\n# A\n'
+
+    const result = moveNodeUp(source, after(source, 'intro'))
+
+    expect(result).toMatchObject({ kind: 'noop' })
+    if (result?.kind !== 'noop') throw new Error('expected a no-op')
+    expect(result.message).toMatch(/under a heading/i)
+  })
+
+  it('remaps Node indices so folds follow the moved subtree', () => {
+    const source = '# A\na\n## A child\n# B\nb\n## B child\n# C\nc\n'
+
+    const result = moveNodeUp(source, after(source, '# B'))
+
+    expect(result).toMatchObject({ kind: 'edit' })
+    if (result?.kind !== 'edit') throw new Error('expected an edit')
+    // New order: B, B child, A, A child, C.
+    expect(result.nodeOrder).toEqual([2, 3, 0, 1, 4])
+  })
+})
+
+describe('moveNodeDown', () => {
+  it('swaps a Node with its next sibling, properties and body included', () => {
+    const source = [
+      '# A',
+      'a body',
+      '# B',
+      'id:: 7f3c1e2a',
+      'deadline:: 2026-12-01',
+      'b body',
+      '# C',
+      'c body',
+      ''
+    ].join('\n')
+
+    const { text } = applied(source, moveNodeDown(source, after(source, '# A')))
+
+    expect(text).toBe(
+      [
+        '# B',
+        'id:: 7f3c1e2a',
+        'deadline:: 2026-12-01',
+        'b body',
+        '# A',
+        'a body',
+        '# C',
+        'c body',
+        ''
+      ].join('\n')
+    )
+  })
+
+  it('moves a nested Node down past its next sibling only', () => {
+    const source = '# Parent\n## One\none body\n## Two\ntwo body\n## Three\nthree body\n'
+
+    const { text } = applied(source, moveNodeDown(source, after(source, '## One')))
+
+    expect(text).toBe('# Parent\n## Two\ntwo body\n## One\none body\n## Three\nthree body\n')
+  })
+
+  it('keeps grandchildren and Properties with the Node below the move', () => {
+    const source = [
+      '# A',
+      'a body',
+      '## A child',
+      'a child body',
+      '# B',
+      'id:: b1',
+      'b body',
+      '## B child',
+      'b child body',
+      ''
+    ].join('\n')
+
+    const { text } = applied(source, moveNodeDown(source, after(source, '# A')))
+
+    expect(text).toBe(
+      [
+        '# B',
+        'id:: b1',
+        'b body',
+        '## B child',
+        'b child body',
+        '# A',
+        'a body',
+        '## A child',
+        'a child body',
+        ''
+      ].join('\n')
+    )
+  })
+
+  it('stops at the parent boundary rather than adopting the next parent', () => {
+    const source = '# Parent\n## Last\nbody\n# Next\n'
+
+    const result = moveNodeDown(source, after(source, '## Last'))
+
+    expect(result).toMatchObject({ kind: 'noop' })
+    if (result?.kind !== 'noop') throw new Error('expected a no-op')
+    expect(result.message).toMatch(/last among its siblings/i)
+  })
+
+  it('keeps two headings apart when the previous sibling ends without a newline', () => {
+    const source = '# A\na body\n# B\nb body'
+
+    const { text } = applied(source, moveNodeDown(source, after(source, '# A')))
+
+    expect(text).toBe('# B\nb body\n# A\na body\n')
+  })
+
+  it('keeps the caret at the same relative offset inside the moved Node', () => {
+    const source = '# A\na body line\n# B\nb body\n'
+    const caret = after(source, 'a body')
+
+    const { text, selection } = applied(source, moveNodeDown(source, caret))
+
+    expect(text).toBe('# B\nb body\n# A\na body line\n')
+    expect(selection).toBe(after(text, 'a body'))
+  })
+
+  it('explains that preamble text has no Node to move', () => {
+    const source = 'intro before any heading\n# A\n'
+
+    const result = moveNodeDown(source, after(source, 'intro'))
+
+    expect(result).toMatchObject({ kind: 'noop' })
+    if (result?.kind !== 'noop') throw new Error('expected a no-op')
+    expect(result.message).toMatch(/under a heading/i)
+  })
+
+  it('remaps Node indices so folds follow the moved subtree', () => {
+    const source = '# A\na\n## A child\n# B\nb\n## B child\n# C\nc\n'
+
+    const result = moveNodeDown(source, after(source, '# A'))
+
+    expect(result).toMatchObject({ kind: 'edit' })
+    if (result?.kind !== 'edit') throw new Error('expected an edit')
+    // New order: B, B child, A, A child, C.
+    expect(result.nodeOrder).toEqual([2, 3, 0, 1, 4])
   })
 })
 

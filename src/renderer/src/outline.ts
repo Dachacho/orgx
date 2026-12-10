@@ -192,10 +192,93 @@ export function unfoldCurrentNode(view: EditorView): boolean {
   return unfold(view, heading)
 }
 
-/** Alt+Left / Alt+Right: the keyboard path the reveal line advertises. */
+/**
+ * The foldable ranges that make the document's overview: every Node with no
+ * ancestor. Folding those hides every descendant in one transaction, so the
+ * top-level outline is all that stays visible.
+ */
+function topLevelFoldRanges(
+  state: EditorState
+): { heading: OutlineHeading; range: FoldRange }[] {
+  const headings = outlineOf(state)
+  const open: number[] = []
+  const foldable: { heading: OutlineHeading; range: FoldRange }[] = []
+
+  headings.forEach((heading, index) => {
+    while (open.length > 0 && headings[open[open.length - 1]!]!.level >= heading.level) {
+      open.pop()
+    }
+    const top = open.length === 0
+    open.push(index)
+    if (!top) return
+
+    const range = foldableRange(heading)
+    if (range !== null) foldable.push({ heading, range })
+  })
+
+  return foldable
+}
+
+/**
+ * Fold every top-level Node in one 0 ms transaction. A caret hidden inside a
+ * subtree lands on the visible top-level heading, and unfolding all puts it
+ * back where it was.
+ */
+export function foldAllNodes(view: EditorView): boolean {
+  const state = view.state
+  const ranges = topLevelFoldRanges(state)
+    .filter(({ heading }) => foldedRange(state, heading) === null)
+    .map(({ range }) => range)
+
+  if (ranges.length === 0) return true
+
+  const selection = state.selection.main
+  const hiding = ranges.find(
+    (range) => within(selection.anchor, range) || within(selection.head, range)
+  )
+
+  view.dispatch({
+    effects: ranges.map((range) => foldEffect.of(range)),
+    ...(hiding === undefined ? {} : { selection: { anchor: hiding.from } })
+  })
+  return true
+}
+
+/** Unfold every folded Node at once, restoring a caret that folding hid. */
+export function unfoldAllNodes(view: EditorView): boolean {
+  const state = view.state
+  const ranges: FoldRange[] = []
+  foldedRanges(state).between(0, state.doc.length, (from, to) => {
+    ranges.push({ from, to })
+  })
+  if (ranges.length === 0) return true
+
+  const selection = state.selection.main
+  const restore = selection.empty
+    ? state
+        .field(hiddenSelections)
+        .find(
+          (saved) =>
+            saved.from === selection.head && ranges.some((range) => sameRange(saved, range))
+        )
+    : undefined
+
+  view.dispatch({
+    effects: ranges.map((range) => unfoldEffect.of(range)),
+    ...(restore === undefined ? {} : { selection: { anchor: restore.anchor, head: restore.head } })
+  })
+  return true
+}
+
+/**
+ * Alt+Left / Alt+Right fold the Node under the caret. ⌘⌥← / ⌘⌥→ fold and
+ * unfold the whole Document at once.
+ */
 export const foldKeymap: readonly KeyBinding[] = [
   { key: 'Alt-ArrowLeft', run: foldCurrentNode, preventDefault: true },
-  { key: 'Alt-ArrowRight', run: unfoldCurrentNode, preventDefault: true }
+  { key: 'Alt-ArrowRight', run: unfoldCurrentNode, preventDefault: true },
+  { key: 'Mod-Alt-ArrowLeft', run: foldAllNodes, preventDefault: true },
+  { key: 'Mod-Alt-ArrowRight', run: unfoldAllNodes, preventDefault: true }
 ]
 
 function foldMarker(open: boolean): HTMLElement {

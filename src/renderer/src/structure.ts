@@ -86,6 +86,15 @@ function previousSibling(outline: Outline, index: number): number {
   return -1
 }
 
+/** The next Node of the same level under the same parent, or -1. */
+function nextSibling(outline: Outline, index: number): number {
+  const level = outline.headings[index]!.level
+  const next = outline.subtreeEnd[index]!
+
+  if (next >= outline.headings.length) return -1
+  return outline.headings[next]!.level === level ? next : -1
+}
+
 /** The nearest ancestor, or -1 for a top-level Node. */
 function parentOf(outline: Outline, index: number): number {
   const level = outline.headings[index]!.level
@@ -124,6 +133,24 @@ function invertOrder(order: readonly number[]): number[] {
     inverted[oldIndex] = newIndex
   })
   return inverted
+}
+
+/**
+ * The Node order after swapping two adjacent heading blocks. `first` is the
+ * block that starts earlier in the buffer, so its new position is after the
+ * second block's.
+ */
+function swappedOrder(
+  count: number,
+  first: { from: number; to: number },
+  second: { from: number; to: number }
+): number[] {
+  const order: number[] = []
+  for (let cursor = 0; cursor < first.from; cursor += 1) order.push(cursor)
+  for (let cursor = second.from; cursor < second.to; cursor += 1) order.push(cursor)
+  for (let cursor = first.from; cursor < first.to; cursor += 1) order.push(cursor)
+  for (let cursor = second.to; cursor < count; cursor += 1) order.push(cursor)
+  return order
 }
 
 function startsFor(
@@ -221,6 +248,89 @@ export function demoteNode(source: string, position: number): StructuralResult {
     changes,
     selection: mapThroughInserts(position, changes),
     nodeOrder: identityOrder(outline.headings.length)
+  }
+}
+
+/**
+ * Alt+↑: swap the Node's whole subtree with its previous sibling's subtree.
+ * The move stays inside the current parent scope, so heading levels never
+ * change. A last line without a terminator gets one first, so two headings can
+ * never end up glued onto the same line.
+ */
+export function moveNodeUp(source: string, position: number): StructuralResult {
+  const outline = readOutline(source)
+  const index = nodeIndexAt(outline.headings, position)
+  if (index === -1) {
+    return { kind: 'noop', message: 'Put the caret under a heading to move a Node.' }
+  }
+
+  const previous = previousSibling(outline, index)
+  if (previous === -1) {
+    return { kind: 'noop', message: 'Already first among its siblings — nothing to move it above.' }
+  }
+
+  const segments = readSegments(outline)
+  const end = outline.subtreeEnd[index]!
+  const previousText = segments.join(previous, index)
+  const currentText = segments.join(index, end)
+  const insert =
+    currentText +
+    (endsWithLineBreak(currentText) ? '' : lineEndingOf(outline, index)) +
+    previousText
+
+  const changes = [{ from: segments.start(previous), to: segments.start(end), insert }]
+  const order = swappedOrder(
+    outline.headings.length,
+    { from: previous, to: index },
+    { from: index, to: end }
+  )
+
+  return {
+    kind: 'edit',
+    changes,
+    selection: segments.start(previous) + (position - segments.start(index)),
+    nodeOrder: invertOrder(order)
+  }
+}
+
+/**
+ * Alt+↓: swap the Node's whole subtree with its next sibling's subtree. The
+ * caret keeps its offset inside the Node, and a trailing node without a final
+ * newline is joined cleanly rather than glued to the next heading.
+ */
+export function moveNodeDown(source: string, position: number): StructuralResult {
+  const outline = readOutline(source)
+  const index = nodeIndexAt(outline.headings, position)
+  if (index === -1) {
+    return { kind: 'noop', message: 'Put the caret under a heading to move a Node.' }
+  }
+
+  const next = nextSibling(outline, index)
+  if (next === -1) {
+    return { kind: 'noop', message: 'Already last among its siblings — nothing to move it below.' }
+  }
+
+  const segments = readSegments(outline)
+  const end = outline.subtreeEnd[index]!
+  const nextEnd = outline.subtreeEnd[next]!
+  const currentText = segments.join(index, end)
+  const nextText = segments.join(next, nextEnd)
+  const gap = endsWithLineBreak(nextText) ? '' : lineEndingOf(outline, next)
+  const insert = nextText + gap + currentText
+  const newStart = segments.start(index) + nextText.length + gap.length
+
+  const changes = [{ from: segments.start(index), to: segments.start(nextEnd), insert }]
+  const order = swappedOrder(
+    outline.headings.length,
+    { from: index, to: end },
+    { from: next, to: nextEnd }
+  )
+
+  return {
+    kind: 'edit',
+    changes,
+    selection: newStart + (position - segments.start(index)),
+    nodeOrder: invertOrder(order)
   }
 }
 

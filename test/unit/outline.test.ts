@@ -1,5 +1,17 @@
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+/// <reference lib="dom" />
+
+import { EditorState } from '@codemirror/state'
+import { EditorView } from '@codemirror/view'
+import { afterEach, describe, expect, it } from 'vitest'
 import { outlineHeadings, outlineLineDepths } from '../../src/shared/markdown'
+import {
+  foldAllNodes,
+  foldCurrentNode,
+  foldedSubtreeIndices,
+  outlineExtensions,
+  unfoldAllNodes
+} from '../../src/renderer/src/outline'
 
 const source = 'Intro\n# One\nbody\n## Child\nchild body\n# Two\ntail\n'
 
@@ -86,6 +98,121 @@ describe('outlineHeadings', () => {
   it('ends the last subtree at the end of a file with no trailing newline', () => {
     const [heading] = outlineHeadings('# A\nbody')
     expect(heading?.foldTo).toBe(8)
+  })
+})
+
+let view: EditorView | null = null
+
+function mount(doc: string, caret = 0): EditorView {
+  const parent = document.createElement('div')
+  document.body.append(parent)
+
+  const state = EditorState.create({
+    doc,
+    selection: { anchor: caret },
+    extensions: [outlineExtensions]
+  })
+  view = new EditorView({ parent, state })
+  return view
+}
+
+afterEach(() => {
+  view?.destroy()
+  view = null
+  document.body.replaceChildren()
+})
+
+const outline = 'Intro\n# One\nbody\n## Child\nchild body\n# Two\ntail\n'
+
+describe('foldAllNodes', () => {
+  it('folds every top-level Node in one transaction', () => {
+    const editor = mount(outline, outline.indexOf('# One') + 2)
+
+    expect(foldAllNodes(editor)).toBe(true)
+
+    // # One and # Two are top-level; the nested Child folds with its parent.
+    expect(foldedSubtreeIndices(editor.state)).toEqual([0, 2])
+    expect(editor.state.doc.toString()).toBe(outline)
+  })
+
+  it('lands a caret hidden in a nested subtree on the top-level heading', () => {
+    const caret = outline.indexOf('child body') + 3
+    const editor = mount(outline, caret)
+
+    foldAllNodes(editor)
+
+    expect(editor.state.selection.main.head).toBe(outline.indexOf('# One') + '# One'.length)
+  })
+
+  it('leaves a caret in preamble text alone', () => {
+    const editor = mount(outline, 2)
+
+    foldAllNodes(editor)
+
+    expect(editor.state.selection.main.head).toBe(2)
+    expect(foldedSubtreeIndices(editor.state)).toEqual([0, 2])
+  })
+
+  it('is a quiet no-op on an empty Document', () => {
+    const editor = mount('')
+
+    expect(foldAllNodes(editor)).toBe(true)
+    expect(foldedSubtreeIndices(editor.state)).toEqual([])
+    expect(editor.state.doc.toString()).toBe('')
+  })
+
+  it('does not add a second fold for an already folded Node', () => {
+    const editor = mount(outline, outline.indexOf('# One') + 2)
+    foldCurrentNode(editor)
+    expect(foldedSubtreeIndices(editor.state)).toEqual([0])
+
+    foldAllNodes(editor)
+
+    expect(foldedSubtreeIndices(editor.state)).toEqual([0, 2])
+  })
+
+  it('folds a level-2 outline whose top level is a deeper heading', () => {
+    const source = '## One\none body\n### One child\nchild body\n## Two\ntwo body\n'
+    const editor = mount(source, source.indexOf('child body'))
+
+    foldAllNodes(editor)
+
+    expect(foldedSubtreeIndices(editor.state)).toEqual([0, 2])
+  })
+})
+
+describe('unfoldAllNodes', () => {
+  it('unfolds every folded Node and restores the hidden caret', () => {
+    const caret = outline.indexOf('child body') + 3
+    const editor = mount(outline, caret)
+    foldAllNodes(editor)
+
+    expect(unfoldAllNodes(editor)).toBe(true)
+
+    expect(foldedSubtreeIndices(editor.state)).toEqual([])
+    expect(editor.state.selection.main.head).toBe(caret)
+  })
+
+  it('reopens a Node folded one at a time', () => {
+    const editor = mount(outline, outline.indexOf('# Two') + 3)
+    foldCurrentNode(editor)
+    expect(foldedSubtreeIndices(editor.state)).toEqual([2])
+
+    unfoldAllNodes(editor)
+
+    expect(foldedSubtreeIndices(editor.state)).toEqual([])
+  })
+
+  it('is a quiet no-op when nothing is folded or the Document is empty', () => {
+    const editor = mount(outline, 0)
+
+    expect(unfoldAllNodes(editor)).toBe(true)
+    expect(foldedSubtreeIndices(editor.state)).toEqual([])
+    expect(editor.state.doc.toString()).toBe(outline)
+
+    editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: '' } })
+    expect(unfoldAllNodes(editor)).toBe(true)
+    expect(foldedSubtreeIndices(editor.state)).toEqual([])
   })
 })
 

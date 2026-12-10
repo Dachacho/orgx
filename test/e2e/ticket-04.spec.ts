@@ -139,7 +139,7 @@ test('demoting the first child says why in the reveal line', async ({ box }) => 
   await app.close()
 })
 
-test('keyboard reorder is not available yet and does not move a line', async ({ box }) => {
+test('Alt+ArrowUp moves the whole Node above its previous sibling', async ({ box }) => {
   const source = '# A\na body\n# B\nb body\n'
 
   const { app, window } = await start(box, source)
@@ -147,8 +147,9 @@ test('keyboard reorder is not available yet and does not move a line', async ({ 
   await line(window, '# B').click()
   await window.keyboard.press('Alt+ArrowUp')
 
-  await expect(window.locator('#reveal')).toContainText(/keyboard reorder is not in this cut/i)
-  expect(file(box)).toBe(source)
+  await expect
+    .poll(() => file(box), FAST_POLL)
+    .toBe('# B\nb body\n# A\na body\n')
 
   await app.close()
 })
