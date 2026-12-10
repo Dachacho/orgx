@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { appendCaptureNode, parseCapture } from '../../src/renderer/src/capture'
+import { appendCaptureNode, parseCapture, taskCaptureLine } from '../../src/renderer/src/capture'
 
 // The suite runs on Pacific/Kiritimati (UTC+14). These dates are local
 // calendar days built with local components, so a UTC-based parse cannot pass.
@@ -201,6 +201,25 @@ describe('parseCapture', () => {
     expect(parseCapture('TODO', monday)).toBeNull()
     expect(parseCapture('DONE', monday)).toBeNull()
     expect(parseCapture('TODO tomorrow', monday)).toBeNull()
+  })
+})
+
+describe('taskCaptureLine', () => {
+  it('promises a Task for plain text and keeps an explicit DONE', () => {
+    expect(taskCaptureLine('buy milk', monday)).toBe('TODO buy milk')
+    expect(taskCaptureLine('DONE ship it', monday)).toBe('DONE ship it')
+  })
+
+  it('leaves a date phrase for the capture parser to lift into deadline::', () => {
+    const line = taskCaptureLine('pay rent tomorrow', monday)
+    expect(line).toBe('pay rent tomorrow')
+    expect(appendCaptureNode('', line!, monday)).toBe('# TODO pay rent\ndeadline:: 2026-12-08\n')
+  })
+
+  it('writes nothing for blank, bare State or date-only lines', () => {
+    expect(taskCaptureLine('  ', monday)).toBeNull()
+    expect(taskCaptureLine('TODO', monday)).toBeNull()
+    expect(taskCaptureLine('tomorrow', monday)).toBeNull()
   })
 })
 

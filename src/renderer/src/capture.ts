@@ -89,6 +89,21 @@ export function appendCaptureNode(
   return `${documentText}${separator}${node}`
 }
 
+/**
+ * The Focus rail's `+ Add task...` line. The rail promises a Task, so plain
+ * text becomes `TODO ...`; an explicit `DONE` survives, and a parseable date is
+ * left for `appendCaptureNode` to lift into `deadline::`. Returns null when the
+ * line would write nothing (blank, a bare State, or a date with no title).
+ */
+export function taskCaptureLine(line: string, now: Date = new Date()): string | null {
+  const text = line.trim()
+  if (text === '') return null
+
+  const parsed = parseCapture(text, now)
+  if (parsed === null) return null
+  return parsed.state === null ? `TODO ${text}` : text
+}
+
 export interface CaptureActions {
   /**
    * Write the line to today's Daily Document. Resolves false when nothing was

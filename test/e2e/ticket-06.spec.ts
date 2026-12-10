@@ -41,7 +41,7 @@ function file(box: Harness, name: string): string {
 
 async function openSidebar(window: Page): Promise<Locator> {
   const sidebar = window.locator('#sidebar')
-  if (await sidebar.isHidden()) await window.keyboard.press(`${mod}+\\`)
+  if (await sidebar.isHidden()) await window.locator('#sidebar-toggle').click()
   await expect(sidebar).toBeVisible()
   return sidebar
 }
@@ -243,7 +243,7 @@ test('the sidebar toggles, lists Today and Documents, and remembers being open',
 
   const second = await open(box)
   await expect(second.window.locator('#sidebar')).toBeVisible()
-  await second.window.keyboard.press(`${mod}+\\`)
+  await second.window.locator('#sidebar-toggle').click()
   await expect(second.window.locator('#sidebar')).toBeHidden()
   await second.app.close()
 })
@@ -344,7 +344,7 @@ test('the Inline Title renames once on blur, refuses collisions and keeps Daily 
   const daily = window.locator('#doc-title')
   await expect(daily).toHaveText(dailyTitle(box))
   await expect(daily).toHaveAttribute('contenteditable', 'false')
-  await daily.click()
+  await daily.evaluate((element) => (element as HTMLElement).click())
   await expect(window.locator('#reveal .reveal-message')).toContainText(
     'Daily Document titles are their dates'
   )
@@ -458,7 +458,7 @@ test('the Reveal line stays calm, shows four hints and clears notices on time', 
   await expect(reveal).toContainText('Switch')
   await expect(reveal).toContainText('Search')
   await expect(reveal).toContainText('Agenda')
-  await expect(reveal).toContainText('Sidebar')
+  await expect(reveal).toContainText('Focus')
   await expect(reveal).not.toContainText('Fold')
   await expect(reveal).not.toContainText('Demote')
 

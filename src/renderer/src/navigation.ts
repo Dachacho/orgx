@@ -67,6 +67,10 @@ export interface NavigatorOptions {
   onBackAvailability: (canGoBack: boolean) => void
   /** The Agenda opened with its active and settled rows, or closed with null. */
   onAgenda: (agenda: Agenda | null) => void
+  /** Chrome-level facts changed: tabs, Stream day list, current Document. */
+  onChrome?: () => void
+  /** The Focus rail's flat task state changed (save, capture, toggle, close). */
+  onTasks?: (agenda: Agenda) => void
 }
 
 export interface Navigator {
@@ -86,8 +90,12 @@ export interface Navigator {
   closeAgenda: () => Promise<void>
   /** Jump from the Agenda to its Node, pushing the Agenda back. */
   jumpToAgenda: (row: AgendaRow) => Promise<void>
+  /** Jump from the Focus rail to its Node, pushing the prior spot back. */
+  jumpToTask: (row: AgendaRow) => Promise<void>
   /** Mark an Agenda Task DONE through the atomic save path. */
   toggleAgendaState: (row: AgendaRow) => Promise<void>
+  /** Mark a Focus rail Task DONE through the same atomic save path. */
+  toggleFocusTask: (row: AgendaRow) => Promise<void>
   /** Write `closed:: YYYY-MM-DD` to one finished Task. */
   closeDoneTask: (row: AgendaRow) => Promise<void>
   /** Write `closed:: YYYY-MM-DD` to every finished Task in one step. */
@@ -109,10 +117,18 @@ export interface Navigator {
   canGoBack: () => boolean
   toggleSidebar: () => void
   setSidebarCollapsed: (collapsed: boolean) => void
+  toggleFocusRail: () => boolean
+  setFocusRailCollapsed: (collapsed: boolean) => void
+  focusRailCollapsed: () => boolean
   documents: () => readonly DocumentSummary[]
   recentDocuments: () => readonly string[]
   currentDocumentPath: () => string | null
   currentTitle: () => string
+  currentIsDaily: () => boolean
+  /** Absolute path of today's `YYYY-MM-DD.md`, whether or not it exists yet. */
+  todayDocumentPath: () => string
+  /** The derived agenda, without switching the left pane to it. */
+  taskBoard: () => Promise<Agenda>
   noteEdit: () => void
   reloadFromDisk: () => Promise<void>
   saveAsCopy: () => Promise<void>
@@ -261,6 +277,7 @@ export function createNavigator(options: NavigatorOptions): Navigator {
 
   let prefs: UiPrefs = {
     sidebarCollapsed: options.initialPrefs.sidebarCollapsed,
+    focusRailCollapsed: options.initialPrefs.focusRailCollapsed,
     recentDocuments: [...options.initialPrefs.recentDocuments]
   }
   let current: CurrentDocument = {
@@ -284,6 +301,7 @@ export function createNavigator(options: NavigatorOptions): Navigator {
   let draftCommitInFlight: Promise<boolean> | null = null
   let backlinkTimer: ReturnType<typeof setTimeout> | null = null
   let backlinkRequest = 0
+  let taskTimer: ReturnType<typeof setTimeout> | null = null
   let agendaOpen = false
 
   /** Today's Daily Document may not exist on disk until its first write. */
@@ -368,6 +386,8 @@ export function createNavigator(options: NavigatorOptions): Navigator {
           // A new or edited Link changes resolution and incoming Links.
           editor.refreshLinks()
           scheduleBacklinks()
+          // A State or deadline edited in the buffer reaches the Focus rail.
+          scheduleTasks()
         }
       },
       onConflict: (conflict) => {
@@ -435,7 +455,11 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     title.show({
       title: current.title,
       isDaily: current.isDaily,
-      subtitle: current.isDaily ? dailySubtitle(current.title) : null
+      subtitle: current.isDaily
+        ? dailySubtitle(current.title)
+        : current.documentPath === null
+          ? null
+          : fileName(current.documentPath)
     })
     sidebar.setAgendaActive(agendaOpen)
     sidebar.render(documents, current.documentPath, prefs.recentDocuments)
@@ -446,6 +470,7 @@ export function createNavigator(options: NavigatorOptions): Navigator {
       clearTimeout(backlinkTimer)
       backlinkTimer = null
     }
+    options.onChrome?.()
     void refreshBacklinks()
   }
 
@@ -456,6 +481,7 @@ export function createNavigator(options: NavigatorOptions): Navigator {
       return
     }
     sidebar.render(documents, current.documentPath, prefs.recentDocuments)
+    options.onChrome?.()
   }
 
   /** Map the Index's switcher rows to the plain records the Agenda consumes. */
@@ -488,6 +514,28 @@ export function createNavigator(options: NavigatorOptions): Navigator {
       reveal.flash('Could not read the Workspace.')
       return { sections: [], rows: [], done: [], taskCount: 0 }
     }
+  }
+
+  /**
+   * Push a fresh agenda to every task surface. The Focus rail is always told;
+   * the full Agenda only redraws while it is the open view, so a check-off in
+   * the rail can never yank the left pane away.
+   */
+  async function publishTasks(agenda?: Agenda): Promise<void> {
+    if (options.onTasks === undefined && !agendaOpen) return
+    const next = agenda ?? (await loadAgenda())
+    options.onTasks?.(next)
+    if (agendaOpen) options.onAgenda(next)
+  }
+
+  /** Typing saves in bursts; one task refresh after the burst is enough. */
+  function scheduleTasks(): void {
+    if (options.onTasks === undefined) return
+    if (taskTimer !== null) clearTimeout(taskTimer)
+    taskTimer = setTimeout(() => {
+      taskTimer = null
+      void publishTasks()
+    }, 150)
   }
 
   /**
@@ -826,6 +874,18 @@ export function createNavigator(options: NavigatorOptions): Navigator {
   }
 
   /**
+   * Clicking a Focus rail title jumps to its Node with the same live-heading
+   * resolution and back-stack push as the Agenda.
+   */
+  async function jumpToTask(row: AgendaRow): Promise<void> {
+    await navigate(
+      row.documentPath,
+      { offset: row.offset, line: row.line },
+      { headingPath: headingPathWith(row.headingPath, row.title), line: row.line }
+    )
+  }
+
+  /**
    * Write a changed body through the atomic path and keep the editor's stamp in
    * step when the file on screen is the one that changed.
    */
@@ -837,8 +897,8 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     const nextText = composeDocumentText(titleProperty, nextBody)
     const result = await api.write(snapshot.documentPath, nextText, stampOf(snapshot))
     if (result.kind === 'conflict') {
-      reveal.flash('That Document changed on disk. Reopen the Agenda.')
-      options.onAgenda(await loadAgenda())
+      reveal.flash('That Document changed on disk.')
+      await publishTasks()
       return false
     }
 
@@ -879,7 +939,7 @@ export function createNavigator(options: NavigatorOptions): Navigator {
       const nextBody = mutate(split.body)
       if (nextBody === null) {
         reveal.flash(missingMessage)
-        options.onAgenda(await loadAgenda())
+        await publishTasks()
         return
       }
 
@@ -887,7 +947,7 @@ export function createNavigator(options: NavigatorOptions): Navigator {
       if (!written) return
 
       await refreshDocuments()
-      options.onAgenda(await loadAgenda())
+      await publishTasks()
       if (successNotice !== undefined) reveal.flash(successNotice)
     } catch (error) {
       reveal.flash(`${failurePrefix} — ${reasonOf(error)}`)
@@ -903,6 +963,11 @@ export function createNavigator(options: NavigatorOptions): Navigator {
       'That Task is no longer in the file.',
       'Could not update that Task'
     )
+  }
+
+  /** The Focus rail's checkbox: the exact same atomic State toggle as Agenda. */
+  async function toggleFocusTask(row: AgendaRow): Promise<void> {
+    await toggleAgendaState(row)
   }
 
   /** Close one finished Task by writing `closed:: <local today>`. */
@@ -963,7 +1028,7 @@ export function createNavigator(options: NavigatorOptions): Navigator {
       }
 
       await refreshDocuments()
-      options.onAgenda(await loadAgenda())
+      await publishTasks()
       if (!hadConflict && closedCount > 0) {
         reveal.flash(closedCount === 1 ? 'Closed 1 Task.' : `Closed ${closedCount} Tasks.`)
       }
@@ -1031,7 +1096,7 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     /** The Index rescans on read; the visible chrome must catch up now. */
     async function afterWrite(): Promise<void> {
       await refreshDocuments()
-      if (agendaOpen) options.onAgenda(await loadAgenda())
+      await publishTasks()
     }
 
     try {
@@ -1224,6 +1289,8 @@ export function createNavigator(options: NavigatorOptions): Navigator {
         draft: true
       }
 
+      // A draft lives in the single-Document view, never the Stream.
+      options.onChrome?.()
       title.beginDraft()
       backlinks.render([], null)
       sidebar.render(documents, null, prefs.recentDocuments)
@@ -1360,6 +1427,18 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     persistPrefs()
   }
 
+  /** The Focus rail's hidden/shown choice is a UI preference, never a file. */
+  function setFocusRailCollapsed(collapsed: boolean): void {
+    prefs = { ...prefs, focusRailCollapsed: collapsed }
+    persistPrefs()
+  }
+
+  function toggleFocusRail(): boolean {
+    const collapsed = !prefs.focusRailCollapsed
+    setFocusRailCollapsed(collapsed)
+    return collapsed
+  }
+
   async function initial(bootstrap: BootstrapState): Promise<void> {
     const name = fileName(bootstrap.documentPath)
     workspaceDir = bootstrap.documentPath.slice(0, bootstrap.documentPath.length - name.length)
@@ -1381,7 +1460,9 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     openAgenda,
     closeAgenda,
     jumpToAgenda,
+    jumpToTask,
     toggleAgendaState,
+    toggleFocusTask,
     closeDoneTask,
     closeAllDoneTasks,
     isAgendaOpen: () => agendaOpen,
@@ -1395,10 +1476,16 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     canGoBack: () => backStack.canGoBack(),
     toggleSidebar,
     setSidebarCollapsed,
+    toggleFocusRail,
+    setFocusRailCollapsed,
+    focusRailCollapsed: () => prefs.focusRailCollapsed,
     documents: () => documents,
     recentDocuments: () => prefs.recentDocuments,
     currentDocumentPath: () => current.documentPath,
     currentTitle: () => current.title,
+    currentIsDaily: () => current.isDaily,
+    todayDocumentPath,
+    taskBoard: () => loadAgenda(),
     noteEdit: () => {
       if (applyingReload || switching) return
       save?.touch()

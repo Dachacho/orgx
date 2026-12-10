@@ -51,7 +51,7 @@ function caretLine(page: Page): Promise<string> {
 
 async function openSidebar(window: Page): Promise<Locator> {
   const sidebar = window.locator('#sidebar')
-  if (await sidebar.isHidden()) await window.keyboard.press(`${mod}+\\`)
+  if (await sidebar.isHidden()) await window.locator('#sidebar-toggle').click()
   await expect(sidebar).toBeVisible()
   return sidebar
 }
@@ -216,7 +216,8 @@ test('Backlinks list incoming Links for the Document and its Nodes, jump on clic
   await expect(window.locator('#doc-title')).toHaveText('Alpha')
 
   // A new outgoing Link to Alpha is a new incoming Backlink after the save.
-  await window.locator('#editor .cm-content').click()
+  // Click the blank last line, not the content centre: the body holds a Link.
+  await window.locator('#editor .cm-line').last().click()
   await window.keyboard.press(`${mod}+ArrowDown`)
   await window.keyboard.type('\nSelf [[Alpha]]')
   await expect.poll(() => file(box, 'Alpha.md'), FAST_POLL).toContain('Self [[Alpha]]')

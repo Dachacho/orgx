@@ -104,6 +104,8 @@ export type RenameDocumentResult =
 /** The light UI state that belongs to the app, never to the Workspace. */
 export interface UiPrefs {
   sidebarCollapsed: boolean
+  /** The right-hand Focus rail starts open; the choice is remembered. */
+  focusRailCollapsed: boolean
   /** Absolute Document paths, newest first. */
   recentDocuments: string[]
 }
@@ -452,12 +454,17 @@ export function parseUiPrefs(input: unknown): UiPrefs {
   if (typeof input.sidebarCollapsed !== 'boolean') {
     throw new Error('prefs: sidebarCollapsed must be a boolean')
   }
+  // A prefs file written before the Focus rail existed simply starts open.
+  const focusRailCollapsed = input.focusRailCollapsed ?? false
+  if (typeof focusRailCollapsed !== 'boolean') {
+    throw new Error('prefs: focusRailCollapsed must be a boolean')
+  }
   const recentDocuments = parseArray(input.recentDocuments, 'prefs').map((entry) => {
     if (typeof entry !== 'string') throw new Error('prefs: recentDocuments must be strings')
     return entry
   })
 
-  return { sidebarCollapsed: input.sidebarCollapsed, recentDocuments }
+  return { sidebarCollapsed: input.sidebarCollapsed, focusRailCollapsed, recentDocuments }
 }
 
 /** One place for the channel names, so main and preload cannot drift. */

@@ -115,9 +115,10 @@ body {
 body {
   background: var(--canvas);
   color: var(--ink);
-  font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-  font-size: 16px;
+  font-family: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, monospace;
+  font-size: 15px;
   line-height: 1.6;
+  font-variant-numeric: tabular-nums;
   overflow: hidden;
 }
 
@@ -141,22 +142,111 @@ button:focus-visible {
   flex-direction: column;
 }
 
-/* The 48px strip is the native drag region; controls inside it are not. */
+/* The 40px strip is the native drag region; controls inside it are not. */
 #topbar {
   flex: none;
-  height: 48px;
+  height: 40px;
   display: flex;
   align-items: center;
-  padding: 0 16px 0 80px;
+  gap: 16px;
+  padding: 0 12px 0 80px;
   user-select: none;
   -webkit-app-region: drag;
 }
 
 .topbar-controls {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 2px;
   -webkit-app-region: no-drag;
+}
+
+/* Whisper-thin inline tabs: Stream, then up to four recent topic Documents. */
+.workbench-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow: hidden;
+  -webkit-app-region: no-drag;
+}
+
+.workbench-tab {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  max-width: 18ch;
+  height: 24px;
+  padding: 0 8px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--ink-muted);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.workbench-tab:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.workbench-tab-active {
+  background: var(--active);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.workbench-tab-stream::before {
+  content: '';
+  flex: none;
+  width: 5px;
+  height: 5px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.topbar-right {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  -webkit-app-region: no-drag;
+}
+
+/* `■□□□ 1/4`: green filled squares, dim empty ones, tabular numerals. */
+.completion-meter {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 1px;
+  color: var(--ink-dim);
+  font-family: inherit;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.meter-filled {
+  color: var(--done);
+}
+
+.meter-empty {
+  color: var(--ink-dim);
+}
+
+.meter-count {
+  margin-left: 4px;
+  color: var(--ink-muted);
 }
 
 .topbar-button {
@@ -300,6 +390,282 @@ button:focus-visible {
   display: none;
 }
 
+/* The flat Focus rail: one hairline edge, no cards, no NOW box, no dots. */
+#focus-rail {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  width: clamp(260px, 34%, 340px);
+  min-height: 0;
+  background: var(--sidebar);
+  border-left: 1px solid var(--hairline);
+  overflow: hidden;
+  user-select: none;
+}
+
+#focus-rail[hidden] {
+  display: none;
+}
+
+.focus-header {
+  flex: none;
+  padding: 14px 16px 4px;
+}
+
+.focus-title {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  line-height: 1.35;
+  text-transform: uppercase;
+}
+
+.focus-count {
+  margin-left: 4px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.focus-add {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  margin: 2px 16px 8px;
+  padding: 3px 0;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.focus-add-plus {
+  flex: none;
+  color: var(--ink-dim);
+  font-size: 13px;
+}
+
+.focus-add-input {
+  flex: 1;
+  min-width: 0;
+  padding: 1px 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.6;
+  caret-color: var(--accent);
+  outline: none;
+}
+
+.focus-add-input::placeholder {
+  color: var(--ink-muted);
+}
+
+.focus-list {
+  min-height: 0;
+  padding: 0 8px;
+  overflow-y: auto;
+}
+
+#focus-open {
+  flex: 1;
+}
+
+.focus-section {
+  margin: 0;
+  padding: 12px 8px 3px;
+  color: var(--ink-muted);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  line-height: 1.35;
+  text-transform: uppercase;
+}
+
+.focus-task {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 5px 8px;
+  border-radius: 4px;
+}
+
+.focus-task:hover {
+  background: var(--hover);
+}
+
+.focus-check {
+  position: relative;
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin: 2px 0 0;
+  padding: 0;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--done);
+  cursor: pointer;
+}
+
+/* A 15px visual still gets a 24px hit area. */
+.focus-check::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+}
+
+.focus-check:hover {
+  border-color: var(--ink-muted);
+}
+
+.focus-check svg {
+  width: 11px;
+  height: 11px;
+  overflow: visible;
+}
+
+.focus-check svg path {
+  stroke-dasharray: 12;
+  stroke-dashoffset: 12;
+}
+
+.focus-check-done {
+  border-color: var(--done);
+  background: var(--done-tint);
+}
+
+.focus-check-done svg path {
+  stroke-dashoffset: 0;
+}
+
+.focus-task-main {
+  appearance: none;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.38;
+  text-align: left;
+  cursor: pointer;
+}
+
+.focus-task-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.focus-task-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  color: var(--ink-muted);
+  font-size: 10px;
+  line-height: 1.35;
+}
+
+.focus-task-date {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.focus-task-overdue {
+  color: var(--danger);
+}
+
+.focus-task-document {
+  overflow: hidden;
+  color: var(--ink-dim);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.focus-task-done .focus-task-title {
+  color: var(--ink-muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--ink-dim);
+  text-decoration-thickness: 1px;
+}
+
+.focus-task-checking {
+  background: var(--active);
+}
+
+/* One quiet tactile beat: the tick draws, the row pulses, then it settles. */
+.focus-task-just-done {
+  animation: focus-pulse 360ms var(--ease-out);
+}
+
+.focus-task-just-done .focus-check svg path {
+  animation: focus-tick 260ms var(--ease-out) forwards;
+}
+
+@keyframes focus-tick {
+  from {
+    stroke-dashoffset: 12;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes focus-pulse {
+  from {
+    background: var(--done-tint);
+  }
+  to {
+    background: transparent;
+  }
+}
+
+.focus-clear {
+  flex: none;
+  padding: 12px 16px;
+  color: var(--done);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.focus-clear[hidden] {
+  display: none;
+}
+
+.focus-done-section {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  max-height: 34vh;
+  border-top: 1px solid var(--hairline);
+}
+
+.focus-done-section[hidden] {
+  display: none;
+}
+
+.focus-done-label {
+  flex: none;
+  border-top: 0;
+}
+
+#focus-done {
+  padding-bottom: 10px;
+}
+
 main {
   flex: 1;
   min-width: 0;
@@ -420,6 +786,221 @@ main {
 
 #doc-title-error[hidden] {
   display: none;
+}
+
+/* The quiet way back from a topic Document to the continuous Stream. */
+.stream-back {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  margin-bottom: 4px;
+  padding: 0 8px 0 6px;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: none;
+  color: var(--ink-muted);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.35;
+  cursor: pointer;
+}
+
+.stream-back:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.stream-back[hidden] {
+  display: none;
+}
+
+/* Stream: Today's live block, then earlier Daily Documents, one scroll. */
+#stream-view {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  padding: 4px 0 64px;
+  overflow-y: auto;
+}
+
+#stream-view[hidden] {
+  display: none;
+}
+
+.stream-day {
+  width: 100%;
+  max-width: var(--measure);
+  margin: 0 auto;
+  padding: 4px 0 10px 14px;
+  border-left: 2px solid var(--hairline);
+}
+
+.stream-day-today {
+  padding-top: 0;
+  border-left-color: var(--accent);
+}
+
+.stream-day + .stream-day {
+  margin-top: 18px;
+}
+
+.stream-day-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 2px 6px 2px;
+  user-select: none;
+}
+
+.stream-day-label {
+  color: var(--ink-muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1.35;
+  text-transform: uppercase;
+}
+
+.stream-day-today .stream-day-label {
+  color: var(--accent);
+}
+
+.stream-day-file {
+  flex: none;
+  color: var(--ink-dim);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+#stream-past {
+  display: block;
+}
+
+.stream-day-body {
+  cursor: text;
+}
+
+.stream-line {
+  min-height: 1.6em;
+  color: var(--ink-muted);
+  font-size: 13px;
+  line-height: 1.6;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stream-line-heading {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.stream-line-level-1 {
+  color: var(--h1);
+  font-size: 15px;
+}
+
+.stream-line-level-2 {
+  color: var(--h2);
+}
+
+.stream-line-level-3 {
+  color: var(--h3);
+}
+
+.stream-line-level-4 {
+  color: var(--h4);
+}
+
+.stream-line-level-5,
+.stream-line-level-6 {
+  color: var(--h5);
+}
+
+.stream-editor-mount {
+  width: 100%;
+}
+
+#app[data-view='stream'] #editor {
+  flex: none;
+  width: 100%;
+  max-width: none;
+  height: min(58vh, 520px);
+}
+
+#app[data-view='stream'] #editor .cm-editor {
+  height: 100%;
+}
+
+#app[data-view='stream'] #editor .cm-scroller {
+  padding-bottom: 24px;
+}
+
+#app[data-view='stream'] #editor .cm-content {
+  min-height: 2.6em;
+}
+
+.stream-more {
+  appearance: none;
+  display: block;
+  width: 100%;
+  max-width: var(--measure);
+  min-height: 28px;
+  margin: 10px auto 0;
+  padding: 4px 0 4px 16px;
+  border: 0;
+  background: none;
+  color: var(--ink-muted);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.stream-more:hover {
+  color: var(--ink);
+}
+
+.stream-more[hidden] {
+  display: none;
+}
+
+/* One quiet inline quick-entry line, no form chrome. */
+.jot-form {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 3px 2px;
+  border-top: 1px solid var(--hairline);
+}
+
+.jot-hash {
+  flex: none;
+  color: var(--ink-dim);
+  font-size: 13px;
+}
+
+.jot-input {
+  flex: 1;
+  min-width: 0;
+  padding: 1px 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.6;
+  caret-color: var(--accent);
+  outline: none;
+}
+
+.jot-input::placeholder {
+  color: var(--ink-muted);
 }
 
 #editor {
@@ -1576,6 +2157,14 @@ main {
 @media (prefers-reduced-motion: reduce) {
   .overlay {
     animation: none;
+  }
+
+  .focus-task-just-done,
+  .focus-task-just-done .focus-check svg path {
+    animation: none;
+    animation-duration: 0ms;
+    stroke-dashoffset: 0;
+    background: transparent;
   }
 
   * {

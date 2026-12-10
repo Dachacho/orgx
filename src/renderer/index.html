@@ -40,6 +40,29 @@
             </svg>
           </button>
         </div>
+
+        <nav id="tabs" class="workbench-tabs" aria-label="Open Documents"></nav>
+
+        <div class="topbar-right">
+          <span
+            id="meter"
+            class="completion-meter"
+            role="status"
+            aria-label="Task completion"
+          ></span>
+          <button
+            id="focus-toggle"
+            class="topbar-button"
+            type="button"
+            aria-label="Hide Focus rail"
+            aria-expanded="true"
+            title="Toggle Focus rail"
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M2.5 3.5h11v9h-11zM10.5 3.5v9" fill="none" stroke="currentColor" stroke-width="1.5" />
+            </svg>
+          </button>
+        </div>
       </div>
 
       <div id="shell">
@@ -66,6 +89,9 @@
 
         <main>
           <div id="doc-header">
+            <button id="back-to-stream" class="stream-back" type="button" hidden>
+              <span aria-hidden="true">←</span> Stream
+            </button>
             <div
               id="doc-title"
               contenteditable="plaintext-only"
@@ -77,6 +103,39 @@
             <div id="doc-title-error" role="alert" hidden></div>
           </div>
           <div id="banner" role="alert" hidden></div>
+
+          <section
+            id="stream-view"
+            data-reveal-zone="outline"
+            aria-label="Stream"
+            hidden
+          >
+            <div id="stream-today" class="stream-day stream-day-today">
+              <header class="stream-day-header">
+                <span id="stream-today-label" class="stream-day-label"></span>
+                <span id="stream-today-file" class="stream-day-file"></span>
+              </header>
+              <div id="stream-editor-mount" class="stream-editor-mount"></div>
+              <form id="jot-form" class="jot-form">
+                <span class="jot-hash" aria-hidden="true">#</span>
+                <input
+                  id="jot-input"
+                  class="jot-input"
+                  type="text"
+                  autocomplete="off"
+                  spellcheck="false"
+                  aria-label="Jot into today"
+                  placeholder="jot..."
+                />
+              </form>
+            </div>
+
+            <div id="stream-past" class="stream-past"></div>
+            <button id="stream-more" class="stream-more" type="button" hidden>
+              Show earlier days
+            </button>
+          </section>
+
           <section
             id="agenda-view"
             data-reveal-zone="agenda"
@@ -116,9 +175,34 @@
               </div>
             </div>
           </section>
+
           <div id="editor" data-reveal-zone="outline"></div>
           <section id="backlinks" aria-label="Backlinks"></section>
         </main>
+
+        <aside id="focus-rail" aria-label="Focus">
+          <header class="focus-header">
+            <h2 class="focus-title">FOCUS <span id="focus-count" class="focus-count">0</span></h2>
+          </header>
+          <form id="focus-add" class="focus-add">
+            <span class="focus-add-plus" aria-hidden="true">+</span>
+            <input
+              id="focus-add-input"
+              class="focus-add-input"
+              type="text"
+              autocomplete="off"
+              spellcheck="false"
+              aria-label="Add task to today"
+              placeholder="Add task..."
+            />
+          </form>
+          <div id="focus-open" class="focus-list" role="list" aria-label="Open Tasks"></div>
+          <div id="focus-clear" class="focus-clear" hidden></div>
+          <section id="focus-done-section" class="focus-done-section" hidden>
+            <h2 class="focus-section focus-done-label">DONE TODAY</h2>
+            <div id="focus-done" class="focus-list" role="list" aria-label="Done today"></div>
+          </section>
+        </aside>
       </div>
 
       <div id="reveal" aria-label="Available actions"></div>

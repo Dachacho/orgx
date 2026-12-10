@@ -13,7 +13,7 @@ import { parseUiPrefs, type UiPrefs } from '../shared/api'
 export const RECENT_LIMIT = 10
 
 export function defaultPrefs(): UiPrefs {
-  return { sidebarCollapsed: true, recentDocuments: [] }
+  return { sidebarCollapsed: true, focusRailCollapsed: false, recentDocuments: [] }
 }
 
 export interface PrefsStore {
@@ -29,6 +29,7 @@ export function createPrefsStore(file: string): PrefsStore {
         const prefs = parseUiPrefs(parsed)
         return {
           sidebarCollapsed: prefs.sidebarCollapsed,
+          focusRailCollapsed: prefs.focusRailCollapsed,
           recentDocuments: prefs.recentDocuments.slice(0, RECENT_LIMIT)
         }
       } catch {
@@ -39,6 +40,7 @@ export function createPrefsStore(file: string): PrefsStore {
     write(prefs) {
       const bounded: UiPrefs = {
         sidebarCollapsed: prefs.sidebarCollapsed,
+        focusRailCollapsed: prefs.focusRailCollapsed,
         recentDocuments: [...new Set(prefs.recentDocuments)].slice(0, RECENT_LIMIT)
       }
 

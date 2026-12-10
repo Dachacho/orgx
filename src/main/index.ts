@@ -67,7 +67,7 @@ function createWindow(): void {
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#141413' : '#fcfbf8',
     title: 'orgx',
     titleBarStyle: 'hiddenInset',
-    trafficLightPosition: { x: 16, y: 16 },
+    trafficLightPosition: { x: 16, y: 12 },
     // Tests run unfocusable and headless so a window launched by the suite
     // cannot steal the screen or the keyboard from whoever is at the machine.
     focusable: !(testHooks && process.env.ORGX_TEST_UNFOCUSED === '1'),
@@ -271,7 +271,11 @@ function registerIpc(): void {
       }
     })
 
-    return prefsStore.write({ sidebarCollapsed: prefs.sidebarCollapsed, recentDocuments })
+    return prefsStore.write({
+      sidebarCollapsed: prefs.sidebarCollapsed,
+      focusRailCollapsed: prefs.focusRailCollapsed,
+      recentDocuments
+    })
   })
 }
 

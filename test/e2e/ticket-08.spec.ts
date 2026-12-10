@@ -104,7 +104,7 @@ function caretLine(page: Page): Promise<string> {
 
 async function openDocument(window: Page, title: string): Promise<void> {
   const sidebar = window.locator('#sidebar')
-  if (await sidebar.isHidden()) await window.keyboard.press(`${mod}+\\`)
+  if (await sidebar.isHidden()) await window.locator('#sidebar-toggle').click()
   await expect(sidebar).toBeVisible()
   await window
     .locator('#sidebar-documents .sidebar-row')
@@ -122,7 +122,7 @@ test('Ctrl/Cmd+Shift+A opens Open/Done tabs with LATER, UNDATED and broken deadl
   await expect(window.locator('#doc-header')).toBeHidden()
   await expect(window.locator('#editor')).toBeHidden()
   const sidebar = window.locator('#sidebar')
-  if (await sidebar.isHidden()) await window.keyboard.press(`${mod}+\\`)
+  if (await sidebar.isHidden()) await window.locator('#sidebar-toggle').click()
   await expect(sidebar.locator('[data-nav="agenda"]')).toHaveClass(/sidebar-row-active/)
 
   // Open is the default tab; Close all only appears once the user views Done.
@@ -196,7 +196,7 @@ test('the sidebar entry opens the Agenda and an empty Workspace shows one calm l
   const { app, window } = await open(box)
 
   const sidebar = window.locator('#sidebar')
-  if (await sidebar.isHidden()) await window.keyboard.press(`${mod}+\\`)
+  if (await sidebar.isHidden()) await window.locator('#sidebar-toggle').click()
   await sidebar.locator('[data-nav="agenda"]').click()
 
   await expect(window.locator('#agenda-view')).toBeVisible()
