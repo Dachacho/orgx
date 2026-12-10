@@ -4,11 +4,25 @@ orgx is a local-first outline and task workbench for macOS. You open a folder as
 
 Everything you write stays in `.md` files in that folder. There is no database, no hidden app state in the Workspace, and no proprietary format. Copy the folder and you have taken your writing with you.
 
-![orgx Stream and Focus rail](docs/media/stream.png)
+![orgx Stream with today's Daily Document and the Focus rail](docs/media/stream.png)
+
+*Stream: today's Daily Document, earlier days inline, and the Focus rail beside the writing.*
 
 ## Status
 
 orgx is an early 0.1 build. It is macOS-only, packaged builds are unsigned, and there is no sync, plugin system, or mobile client yet. The Markdown format is intentionally plain and stable; the app around it is still changing.
+
+## Install (macOS)
+
+Download `orgx-0.1.0-mac-arm64.zip` from [GitHub Releases](https://github.com/Dachacho/orgx/releases/latest), unzip it, and drag `orgx.app` into `/Applications`.
+
+Because the build is unsigned, macOS Gatekeeper will quarantine it on first launch. Clear the quarantine attribute once:
+
+```sh
+xattr -cr /Applications/orgx.app
+```
+
+On Intel Macs, build locally from source with `npm run package` (see [Quick start](#quick-start)).
 
 ## What it does
 
@@ -53,6 +67,8 @@ orgx is an early 0.1 build. It is macOS-only, packaged builds are unsigned, and 
 In the Agenda: `↑` / `↓` move, `↵` opens, `⌘↵` toggles task state, `D` or `⌘D` changes the deadline, `C` closes a Done Task, and `Esc` goes back.
 
 ![orgx Agenda](docs/media/agenda.png)
+
+*More: [Links and Backlinks](docs/media/switcher.png) · [11-second demo](docs/media/trailer.webm).*
 
 ## Quick start
 
