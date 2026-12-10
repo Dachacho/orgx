@@ -2,11 +2,11 @@
 
 orgx is a local-first outline and task workbench for macOS. You open a folder as a **Workspace**, land in today's **Daily Document**, and write in plain Markdown. A heading can carry a task state and a deadline without becoming a record in another system.
 
+![Animated demo of orgx: the Stream with today's Daily Document and the Focus rail, Quick Capture, the Agenda, and a Topic Document with Links and Backlinks](docs/media/trailer.gif)
+
+*Today's Stream with the Focus rail, Quick Capture, the Agenda, and a Topic Document. [Full-quality WebM, 11s](docs/media/trailer.webm).*
+
 Everything you write stays in `.md` files in that folder. There is no database, no hidden app state in the Workspace, and no proprietary format. Copy the folder and you have taken your writing with you.
-
-![orgx Stream with today's Daily Document and the Focus rail](docs/media/stream.png)
-
-*Stream: today's Daily Document, earlier days inline, and the Focus rail beside the writing.*
 
 ## Status
 
@@ -68,7 +68,7 @@ In the Agenda: `↑` / `↓` move, `↵` opens, `⌘↵` toggles task state, `D`
 
 ![orgx Agenda](docs/media/agenda.png)
 
-*More: [Links and Backlinks](docs/media/switcher.png) · [11-second demo](docs/media/trailer.webm).*
+*More: [Links and Backlinks](docs/media/switcher.png).*
 
 ## Quick start
 
