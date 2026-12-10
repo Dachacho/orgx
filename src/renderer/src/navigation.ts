@@ -40,11 +40,13 @@ import {
 import type { Clock } from '../../shared/clock'
 import { createLinkResolver, type LinkTarget } from '../../shared/links'
 import { outlineHeadings } from '../../shared/markdown'
+import { extractNode, moveNodeWithinDocument } from '../../shared/refile'
 import { AGENDA_ENTRY, createBackStack, type BackEntry } from './back-stack'
 import type { BacklinksPanel } from './backlinks'
 import type { SaveBanner } from './banner'
 import { appendCaptureNode } from './capture'
 import type { EditorPosition, OutlineEditor } from './editor'
+import type { RefileDestination } from './refile'
 import type { RevealLine } from './reveal'
 import {
   createSaveController,
@@ -108,6 +110,11 @@ export interface Navigator {
   isAgendaOpen: () => boolean
   /** A switcher/search create offer: `<title>.md`, then open it. */
   createAndOpen: (title: string) => Promise<void>
+  /**
+   * Move the Node at the caret to another Document, another heading, or the
+   * end of the same Document. The destination is written before the source.
+   */
+  refile: (destination: RefileDestination) => Promise<boolean>
   /** `⌘N`: append one capture line to today's Daily Document. */
   captureToToday: (line: string) => Promise<boolean>
   /** `⌘⇧N`: an untitled draft with the Title focused. */
@@ -1122,6 +1129,97 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     }
   }
 
+  /**
+   * `Move Node…`: extract the Node at the caret, publish the destination first,
+   * then remove it from the source buffer as one isolated undo step. The source
+   * Document (or Stream) stays open so triage can continue.
+   */
+  async function refile(destination: RefileDestination): Promise<boolean> {
+    if (switching) return false
+
+    switching = true
+    try {
+      const source = editor.text()
+      const caret = editor.caret()
+      const sameDocument =
+        destination.documentPath !== null && destination.documentPath === current.documentPath
+
+      if (sameDocument) {
+        const move = moveNodeWithinDocument(source, caret, destination.headingPath)
+        if (move.kind === 'refused') {
+          reveal.flash(move.message)
+          return false
+        }
+
+        editor.applyStructural(move.changes, move.selection)
+        // The switch guard above made `noteEdit` ignore the dispatch; this edit
+        // is still real, so mark it dirty and persist it in one undo snapshot.
+        save?.touch()
+        undo?.touch()
+        editor.focus()
+
+        if (!(await flushCurrent())) return false
+        await refreshDocuments()
+        syncChrome()
+        await publishTasks()
+        reveal.flash(`Moved to ${destination.title}`)
+        return true
+      }
+
+      const extraction = extractNode(source, caret)
+      if (extraction.kind === 'refused') {
+        reveal.flash(extraction.message)
+        return false
+      }
+      const node = extraction.node
+
+      // Data safety: main writes and indexes the destination first. If this
+      // throws, the source buffer has not been touched yet.
+      let result: Awaited<ReturnType<OrgxApi['refileNode']>>
+      try {
+        result = await api.refileNode({
+          destinationPath: destination.documentPath,
+          createTitle: destination.createTitle,
+          parentHeadingPath: destination.headingPath,
+          nodeText: node.text
+        })
+      } catch (error) {
+        reveal.flash(`Could not refile — ${reasonOf(error)}`)
+        return false
+      }
+
+      // The destination is safe. If the source buffer moved under the write,
+      // leave the Node there rather than removing the wrong bytes; the copy is
+      // already on disk and reported, so no words are lost.
+      if (editor.text() !== source) {
+        reveal.flash(`Moved to ${result.title} — the source changed while moving.`)
+        return false
+      }
+
+      editor.applyStructural(
+        [{ from: node.start, to: node.end, insert: '' }],
+        node.caretAfterRemoval
+      )
+      save?.touch()
+      undo?.touch()
+      editor.focus()
+
+      const flushed = await flushCurrent()
+      await refreshDocuments()
+      syncChrome()
+      await publishTasks()
+
+      if (!flushed) {
+        reveal.flash(`Moved to ${result.title} — the source could not be saved.`)
+      } else {
+        reveal.flash(`Moved to ${result.title}`)
+      }
+      return true
+    } finally {
+      switching = false
+    }
+  }
+
   async function captureToToday(line: string): Promise<boolean> {
     if (switching) return false
     if (workspaceDir === '') return false
@@ -1503,6 +1601,7 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     closeAllDoneTasks,
     isAgendaOpen: () => agendaOpen,
     createAndOpen,
+    refile,
     captureToToday,
     createDraft,
     commitTitle,

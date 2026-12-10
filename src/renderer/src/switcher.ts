@@ -22,6 +22,9 @@ export interface SwitcherActions {
   newDocument: () => void
   openSearch: () => void
   toggleSidebar: () => void
+  /** `Move Node…`, offered only when the editor is the active surface. */
+  moveNode?: () => void
+  canMoveNode?: () => boolean
 }
 
 function actionRow(id: string, label: string, run: () => void): OverlayRow {
@@ -64,6 +67,9 @@ export function createSwitcherConfig(actions: SwitcherActions): OverlayConfig {
           actionRow('today', 'Today', actions.openToday),
           actionRow('capture', 'Quick Capture', actions.openCapture),
           actionRow('agenda', 'Agenda', actions.openAgenda),
+          ...(actions.moveNode !== undefined && actions.canMoveNode?.() === true
+            ? [actionRow('move-node', 'Move Node…', actions.moveNode)]
+            : []),
           actionRow('new-document', 'New Document', actions.newDocument),
           actionRow('search', 'Search Workspace', actions.openSearch),
           actionRow('sidebar', 'Toggle Sidebar', actions.toggleSidebar)

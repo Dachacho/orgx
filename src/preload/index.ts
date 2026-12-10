@@ -12,6 +12,7 @@ import {
   parseGlobalCaptureStatus,
   parseLaunchState,
   parseLinkTargetRecords,
+  parseRefileNodeResult,
   parseRenameDocumentResult,
   parseSearchRecords,
   parseSwitcherRecords,
@@ -30,6 +31,8 @@ import {
   type LinkTargetRecord,
   type OrgxApi,
   type OrgxCaptureApi,
+  type RefileNodeRequest,
+  type RefileNodeResult,
   type RenameDocumentResult,
   type SearchRecord,
   type SwitcherRecord,
@@ -111,6 +114,8 @@ const api: OrgxApi = {
     title: string
   ): Promise<RenameDocumentResult> =>
     parseRenameDocumentResult(await ipcRenderer.invoke(IPC.rename, documentPath, title)),
+  refileNode: async (request: RefileNodeRequest): Promise<RefileNodeResult> =>
+    parseRefileNodeResult(await ipcRenderer.invoke(IPC.refile, request)),
   readPrefs: async (): Promise<UiPrefs> => parseUiPrefs(await ipcRenderer.invoke(IPC.prefsRead)),
   writePrefs: async (prefs: UiPrefs): Promise<UiPrefs> =>
     parseUiPrefs(await ipcRenderer.invoke(IPC.prefsWrite, prefs)),

@@ -9,6 +9,7 @@ import { EditorState, Transaction, type Extension, type StateEffect } from '@cod
 import { EditorView, keymap, placeholder, type KeyBinding } from '@codemirror/view'
 import type { LinkTargetRecord } from '../../shared/api'
 import type { LinkTarget } from '../../shared/links'
+import type { TextEdit } from '../../shared/properties'
 import { createInlineMarkdown } from './inline-markdown'
 import { createLinkEditor } from './link-editor'
 import { listKeymap } from './list-continuation'
@@ -104,12 +105,16 @@ export interface OutlineEditor {
    * rollback never enters undo history.
    */
   trimDocEnd: (length: number) => void
-  /**
-   * Swap to another Document in the same view: its buffer, its persisted undo
+  /** Swap to another Document in the same view: its buffer, its persisted undo
    * history, and an optional position to land on. The view itself is reused,
    * so the editor never flickers back to an empty frame.
    */
   load: (doc: string, history: unknown, position?: EditorPosition) => void
+  /**
+   * Apply a refile-style structural edit (source removal and/or insertion) as
+   * one isolated undo step. Used after a destination has been written.
+   */
+  applyStructural: (changes: readonly TextEdit[], selection: number) => void
   /** Where the reader is right now, for the back stack. */
   capture: () => EditorCapture
   /** The exact selection range, for an overlay that must hand it back. */
@@ -434,6 +439,16 @@ export function createOutlineEditor(options: OutlineEditorOptions): OutlineEdito
 
       if (position !== undefined) goTo(position)
       else view.dispatch({ selection: view.state.selection, scrollIntoView: true })
+    },
+    applyStructural: (changes, selection) => {
+      if (changes.length === 0) return
+      view.dispatch({
+        changes: changes.map(({ from, to, insert }) => ({ from, to, insert })),
+        selection: { anchor: Math.min(Math.max(0, selection), view.state.doc.length) },
+        scrollIntoView: true,
+        userEvent: 'input.structure',
+        annotations: isolateHistory.of('full')
+      })
     },
     capture: () => ({
       scrollTop: view.scrollDOM.scrollTop,

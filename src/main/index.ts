@@ -1,7 +1,7 @@
 import { app, BrowserWindow, globalShortcut, ipcMain, nativeTheme, screen, shell } from 'electron'
 import { appendFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { IPC, isDocumentStamp, parseUiPrefs } from '../shared/api'
+import { IPC, isDocumentStamp, parseRefileNodeRequest, parseUiPrefs } from '../shared/api'
 import { appendCaptureNode } from '../renderer/src/capture'
 import {
   assertInsideWorkspace,
@@ -12,6 +12,7 @@ import {
   stampOfSnapshot
 } from './atomic-save'
 import { createDocument, renameDocument } from './documents'
+import { refileToDocument } from './refile'
 import { openExternalUrl } from './external-url'
 import { createGlobalCapture, type GlobalCapture } from './global-capture'
 import { createPrefsStore } from './prefs'
@@ -366,6 +367,21 @@ function registerIpc(): void {
     }
     const workspace = await requireOpened()
     return renameDocument(workspace.workspace, documentPath, title)
+  })
+
+  ipcMain.handle(IPC.refile, async (_event, request: unknown) => {
+    const parsed = parseRefileNodeRequest(request)
+    const workspace = await requireOpened()
+
+    const result = refileToDocument({
+      workspace: workspace.workspace,
+      ...parsed
+    })
+
+    // The destination and the Index both move before the renderer removes the
+    // source Node, so the Focus rail and Agenda can never point at the old file.
+    index().refresh()
+    return result
   })
 
   ipcMain.handle(IPC.prefsRead, async () => {
