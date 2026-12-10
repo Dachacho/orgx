@@ -135,7 +135,8 @@ test('⌘N from the sidebar, switcher and search restores exact focus on Esc and
   await expect(todayRow).toBeFocused()
 
   // Switcher: ⌘N replaces an open ⌘K overlay, and Esc lands back in the editor.
-  await window.locator('#editor .cm-content').click()
+  // Click the blank last line, not the content centre, so we never hit the deadline chip.
+  await window.locator('#editor .cm-line').last().click()
   await window.keyboard.press(`${mod}+k`)
   await expect(window.locator('.overlay')).toHaveAttribute('aria-label', 'Switch Document')
   await openCapture(window)

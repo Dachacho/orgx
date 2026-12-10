@@ -363,8 +363,11 @@ async function start(): Promise<void> {
     streamDesired = true
     pastPageSize = STREAM_PAGE_SIZE
     await navigator.openToday()
-    if (!agendaVisible) applyView('stream')
-    else streamDesired = true
+    streamDesired = true
+    if (!agendaVisible) {
+      applyView('stream')
+      void renderStream()
+    }
     editor.focus()
   }
 
