@@ -9,21 +9,33 @@
 
 import type { Agenda, AgendaRow, AgendaSection } from '../../shared/agenda'
 import { isMac } from './commands'
+import { parseDeadlineInput } from './dates'
 import type { RevealContextId } from './reveal'
 
 type AgendaTab = 'open' | 'done'
+
+/**
+ * The same words the editor's `⌘D` input uses, so a bad date reads the same
+ * wherever it is typed.
+ */
+const INVALID_DEADLINE_MESSAGE =
+  'That date could not be read — try 2026-12-01, dec 1, tomorrow or next friday.'
 
 export interface AgendaCallbacks {
   /** Open the row's Node in its Document (and push the Agenda back). */
   onJump: (row: AgendaRow) => void
   /** Toggle a Task between TODO and DONE on disk. */
   onToggle: (row: AgendaRow) => void
+  /** Set, replace or clear the row's deadline; true when it was written. */
+  onReschedule: (row: AgendaRow, isoDate: string | null) => Promise<boolean>
   /** Write `closed:: YYYY-MM-DD` to a finished Task. */
   onCloseTask: (row: AgendaRow) => void
   /** Close every finished Task in the Done tab in one step. */
   onCloseAll: () => void
   /** Esc / the back path left the Agenda. */
   onClose: () => void
+  /** Explain a refused date on the Reveal line, or clear an earlier notice. */
+  onNotice?: (message: string | null) => void
   /** Keep the Reveal line aligned with the active Agenda tab. */
   onRevealZone?: (zone: Extract<RevealContextId, 'agenda' | 'agenda-done'>) => void
 }
@@ -35,6 +47,8 @@ export class AgendaView {
   private rowElements: HTMLElement[] = []
   private active = -1
   private open = false
+  /** The Open-tab row whose deadline input is open, if any. */
+  private editingRowId: string | null = null
   /** Remember the row across a jump, so returning lands on it where possible. */
   private lastSelectedId: string | null = null
 
@@ -74,6 +88,9 @@ export class AgendaView {
     }
 
     this.rows = this.rowsForTab()
+    if (this.editingRowId !== null && !this.rows.some((row) => row.id === this.editingRowId)) {
+      this.editingRowId = null
+    }
     const surviving =
       selectedId === undefined ? -1 : this.rows.findIndex((row) => row.id === selectedId)
     this.active =
@@ -95,6 +112,7 @@ export class AgendaView {
     this.lastSelectedId = this.rows[this.active]?.id ?? this.lastSelectedId
     this.open = false
     this.tab = 'open'
+    this.editingRowId = null
     this.root.dataset.revealZone = 'agenda'
     this.agenda = null
     this.root.hidden = true
@@ -137,6 +155,13 @@ export class AgendaView {
         this.callbacks.onCloseTask(row)
         return true
       }
+      case 'd':
+      case 'D':
+        // Rescheduling belongs to the Open tab only; finished Tasks are being
+        // reopened or closed, not moved.
+        if (this.tab !== 'open' || this.rows.length === 0) return false
+        this.beginReschedule(this.active)
+        return true
       case 'ArrowDown':
         this.move(1)
         return true
@@ -179,6 +204,7 @@ export class AgendaView {
     }
 
     this.tab = tab
+    this.editingRowId = null
     this.rows = this.rowsForTab()
     this.active = this.rows.length === 0 ? -1 : 0
     this.lastSelectedId = null
@@ -307,8 +333,13 @@ export class AgendaView {
     element.setAttribute('role', 'option')
     element.setAttribute('aria-selected', index === this.active ? 'true' : 'false')
     if (index === this.active) element.classList.add('agenda-row-selected')
+    if (row.id === this.editingRowId) element.classList.add('agenda-row-editing')
 
-    element.append(this.renderState(row), this.renderDeadline(row), ...this.headingCells(row))
+    element.append(
+      this.renderState(row),
+      this.renderDeadline(row, index, true),
+      ...this.headingCells(row)
+    )
     element.addEventListener('click', () => this.jump(index))
     parent.append(element)
     return element
@@ -328,9 +359,17 @@ export class AgendaView {
     return [heading, documentTitle]
   }
 
-  private renderDeadline(row: AgendaRow): HTMLElement {
+  private renderDeadline(row: AgendaRow, index = -1, editable = false): HTMLElement {
     const deadline = document.createElement('span')
     deadline.className = 'agenda-deadline'
+
+    if (editable && row.id === this.editingRowId) {
+      deadline.classList.add('agenda-deadline-editing')
+      deadline.append(this.renderDeadlineInput(row))
+      deadline.addEventListener('click', (event) => event.stopPropagation())
+      return deadline
+    }
+
     if (row.deadline === null) {
       deadline.textContent = ''
     } else if (row.iso === null) {
@@ -349,7 +388,114 @@ export class AgendaView {
         deadline.append(overdue)
       }
     }
+
+    if (editable) {
+      // The whole cell is the mouse target, including the blank slot on an
+      // UNDATED row and the raw broken value on a NEEDS FIX row.
+      deadline.classList.add('agenda-deadline-editable')
+      deadline.title = 'Reschedule (D)'
+      deadline.addEventListener('click', (event) => {
+        event.stopPropagation()
+        this.beginReschedule(index)
+      })
+    }
+
     return deadline
+  }
+
+  /** The one-line natural-language date input, drawn inside the deadline cell. */
+  private renderDeadlineInput(row: AgendaRow): HTMLInputElement {
+    const input = document.createElement('input')
+    input.className = 'agenda-deadline-input'
+    input.type = 'text'
+    input.value = row.deadline ?? ''
+    input.placeholder = 'dec 1, tomorrow, next friday'
+    input.setAttribute('aria-label', 'Deadline')
+    input.spellcheck = false
+
+    input.addEventListener('mousedown', (event) => event.stopPropagation())
+    input.addEventListener('click', (event) => event.stopPropagation())
+    input.addEventListener('input', () => input.removeAttribute('aria-invalid'))
+
+    input.addEventListener('keydown', (event) => {
+      // The input owns every key while it is open: arrows, numbers, D and Esc
+      // must edit the date rather than move the Agenda or close the view.
+      event.stopPropagation()
+
+      // An IME confirmation is not a commit.
+      if (event.isComposing || event.keyCode === 229) return
+
+      if (event.key === 'Enter') {
+        event.preventDefault()
+        const text = input.value.trim()
+
+        if (text === '') {
+          void this.commitReschedule(row, null)
+          return
+        }
+
+        const iso = parseDeadlineInput(text)
+        if (iso === null) {
+          this.callbacks.onNotice?.(INVALID_DEADLINE_MESSAGE)
+          input.setAttribute('aria-invalid', 'true')
+          input.select()
+          return
+        }
+
+        void this.commitReschedule(row, iso)
+        return
+      }
+
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        this.closeReschedule(true)
+      }
+    })
+
+    // Leaving the input any other way cancels cleanly and hands the keyboard
+    // back to the list on the same row; it never leaves the Agenda.
+    input.addEventListener('blur', () => {
+      if (this.editingRowId === row.id) this.closeReschedule(true)
+    })
+
+    window.requestAnimationFrame(() => {
+      if (this.editingRowId !== row.id) return
+      input.focus()
+      input.select()
+    })
+
+    return input
+  }
+
+  /** Open the inline date input on an Open-tab row's deadline cell. */
+  private beginReschedule(index: number): void {
+    if (this.tab !== 'open') return
+    const row = this.rows[index]
+    if (row === undefined) return
+
+    this.active = index
+    this.lastSelectedId = row.id
+    this.editingRowId = row.id
+    this.render()
+  }
+
+  /** Close the input without writing, keeping the keyboard inside the Agenda. */
+  private closeReschedule(focusRoot: boolean): void {
+    if (this.editingRowId === null) return
+    this.editingRowId = null
+    this.render()
+    if (focusRoot) this.root.focus()
+  }
+
+  /**
+   * Close the input, then write through the same atomic Agenda seam as the
+   * State toggle and Close. The view refresh arrives from the navigator, so the
+   * row can glide into its new section with the selection still intact.
+   */
+  private async commitReschedule(row: AgendaRow, isoDate: string | null): Promise<void> {
+    this.closeReschedule(true)
+    this.callbacks.onNotice?.(null)
+    await this.callbacks.onReschedule(row, isoDate)
   }
 
   private renderState(row: AgendaRow): HTMLElement {

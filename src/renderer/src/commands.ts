@@ -26,7 +26,7 @@ export const OVERLAY_COMMANDS: readonly RevealCommand[] = [
 export const AGENDA_COMMANDS: readonly RevealCommand[] = [
   { id: 'agenda-move', keys: ['↑', '↓'], label: 'Move' },
   { id: 'agenda-open', keys: ['↵'], label: 'Open' },
-  { id: 'agenda-tabs', keys: ['←', '→'], label: 'Tabs' },
+  { id: 'agenda-date', keys: ['D'], label: 'Date' },
   { id: 'agenda-back', keys: ['Esc'], label: 'Back' }
 ]
 

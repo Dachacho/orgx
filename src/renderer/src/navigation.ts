@@ -22,6 +22,7 @@ import type {
 import {
   buildAgenda,
   closeAgendaTask,
+  setAgendaRowDeadline,
   toggleAgendaRowState,
   type Agenda,
   type AgendaRow,
@@ -94,6 +95,8 @@ export interface Navigator {
   jumpToTask: (row: AgendaRow) => Promise<void>
   /** Mark an Agenda Task DONE through the atomic save path. */
   toggleAgendaState: (row: AgendaRow) => Promise<void>
+  /** Set, replace or clear an Agenda row's deadline atomically. */
+  rescheduleAgendaRow: (row: AgendaRow, isoDate: string | null) => Promise<boolean>
   /** Mark a Focus rail Task DONE through the same atomic save path. */
   toggleFocusTask: (row: AgendaRow) => Promise<void>
   /** Write `closed:: YYYY-MM-DD` to one finished Task. */
@@ -927,12 +930,12 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     missingMessage: string,
     failurePrefix: string,
     successNotice?: string
-  ): Promise<void> {
-    if (switching) return
+  ): Promise<boolean> {
+    if (switching) return false
 
     switching = true
     try {
-      if (!(await flushCurrent())) return
+      if (!(await flushCurrent())) return false
 
       const snapshot = await api.readDocument(row.documentPath)
       const split = splitDocumentTitle(snapshot.text)
@@ -940,17 +943,21 @@ export function createNavigator(options: NavigatorOptions): Navigator {
       if (nextBody === null) {
         reveal.flash(missingMessage)
         await publishTasks()
-        return
+        return false
       }
 
-      const written = await writeAgendaBody(snapshot, split.title, nextBody)
-      if (!written) return
+      if (nextBody !== split.body) {
+        const written = await writeAgendaBody(snapshot, split.title, nextBody)
+        if (!written) return false
+      }
 
       await refreshDocuments()
       await publishTasks()
       if (successNotice !== undefined) reveal.flash(successNotice)
+      return true
     } catch (error) {
       reveal.flash(`${failurePrefix} — ${reasonOf(error)}`)
+      return false
     } finally {
       switching = false
     }
@@ -962,6 +969,24 @@ export function createNavigator(options: NavigatorOptions): Navigator {
       (body) => toggleAgendaRowState(body, row.offset, row.title),
       'That Task is no longer in the file.',
       'Could not update that Task'
+    )
+  }
+
+  /**
+   * Set, replace or clear one row's `deadline::` through the exact seam used by
+   * the in-place State toggle and Close: background Documents save atomically,
+   * and the loaded editor buffer adopts the rewritten bytes with its stamp, so
+   * no conflict banner appears.
+   */
+  async function rescheduleAgendaRow(
+    row: AgendaRow,
+    isoDate: string | null
+  ): Promise<boolean> {
+    return editAgendaRow(
+      row,
+      (body) => setAgendaRowDeadline(body, row.offset, isoDate, row.title),
+      'That Task is no longer in the file.',
+      'Could not reschedule that Task'
     )
   }
 
@@ -1463,6 +1488,7 @@ export function createNavigator(options: NavigatorOptions): Navigator {
     jumpToTask,
     toggleAgendaState,
     toggleFocusTask,
+    rescheduleAgendaRow,
     closeDoneTask,
     closeAllDoneTasks,
     isAgendaOpen: () => agendaOpen,

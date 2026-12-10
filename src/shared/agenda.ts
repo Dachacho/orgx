@@ -13,8 +13,11 @@
 import { headingAtOffset, outlineHeadings } from './markdown'
 import {
   applyTextEdits,
+  removeProperty,
   setProperty,
-  stateToggleEdits
+  stateToggleEdits,
+  todoInsertion,
+  type TextEdit
 } from './properties'
 
 export type AgendaState = 'TODO' | 'DONE' | null
@@ -387,6 +390,38 @@ export function toggleAgendaRowState(
   if (edits === null) return null
 
   return applyTextEdits(source, edits)
+}
+
+/**
+ * Set, replace or clear one row's `deadline:: YYYY-MM-DD` Property. A new
+ * deadline joins the end of the existing property block (or sits directly under
+ * the heading) and promotes a stateless Node to `TODO` in the same edit, exactly
+ * like `⌘D` in the editor. Passing null removes the line, leaving every other
+ * byte untouched. Returns null when the Node is missing or (when
+ * `expectedTitle` is given) the heading no longer matches; a no-op that has
+ * nothing to write returns the source unchanged.
+ */
+export function setAgendaRowDeadline(
+  source: string,
+  offset: number,
+  isoDate: string | null,
+  expectedTitle?: string
+): string | null {
+  const headings = outlineHeadings(source)
+  const heading = headingAtOffset(headings, offset)
+  if (heading === null) return null
+  if (expectedTitle !== undefined && heading.title !== expectedTitle) return null
+
+  if (isoDate === null) {
+    const removal = removeProperty(source, heading, 'deadline')
+    return removal === null ? source : applyTextEdits(source, [removal])
+  }
+
+  const edits: TextEdit[] = []
+  if (heading.state === null) edits.push(todoInsertion(heading))
+  edits.push(...setProperty(source, heading, 'deadline', isoDate))
+
+  return edits.length === 0 ? source : applyTextEdits(source, edits)
 }
 
 /**

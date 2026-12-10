@@ -265,7 +265,7 @@ test('Close all handles multiple DONE Tasks in one Document, and DONE rows never
   await openAgenda(window)
   await expect(window.locator('#agenda-close-all')).toBeHidden()
   await expect(window.locator('#reveal')).toHaveAttribute('data-reveal-context', 'agenda')
-  await expect(window.locator('#reveal')).toContainText('Tabs')
+  await expect(window.locator('#reveal')).toContainText('Date')
   await expect(window.locator('#reveal')).toContainText('Back')
 
   await window.keyboard.press('ArrowRight')

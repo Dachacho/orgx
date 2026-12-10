@@ -3,6 +3,7 @@ import {
   buildAgenda,
   closeAgendaTask,
   parseAgendaDay,
+  setAgendaRowDeadline,
   toggleAgendaRowState,
   type AgendaSourceNode
 } from '../../src/shared/agenda'
@@ -387,6 +388,98 @@ describe('toggleAgendaRowState', () => {
   it('refuses a stale offset when expectedTitle no longer matches', () => {
     expect(toggleAgendaRowState('## TODO Different\n', 0, 'Original')).toBeNull()
     expect(toggleAgendaRowState('## TODO Original\n', 0, 'Original')).toBe('## DONE Original\n')
+  })
+})
+
+describe('setAgendaRowDeadline', () => {
+  it('replaces an existing deadline in place and preserves every other byte', () => {
+    const source =
+      '# TODO Renew\r\nid:: 7f3c\r\ndeadline:: 2026-12-01\r\nbody line\r\n## Child\n'
+    expect(setAgendaRowDeadline(source, 0, '2026-12-09')).toBe(
+      '# TODO Renew\r\nid:: 7f3c\r\ndeadline:: 2026-12-09\r\nbody line\r\n## Child\n'
+    )
+  })
+
+  it('joins a new deadline to the end of the existing property block', () => {
+    const source = '## TODO Write\r\nid:: 7f3c\r\nbody\r\n'
+    expect(setAgendaRowDeadline(source, 0, '2026-12-09')).toBe(
+      '## TODO Write\r\nid:: 7f3c\r\ndeadline:: 2026-12-09\r\nbody\r\n'
+    )
+  })
+
+  it('writes directly under the heading when there is no property block', () => {
+    expect(setAgendaRowDeadline('## TODO Write\nbody\n', 0, '2026-12-09')).toBe(
+      '## TODO Write\ndeadline:: 2026-12-09\nbody\n'
+    )
+    expect(setAgendaRowDeadline('## TODO Write', 0, '2026-12-09')).toBe(
+      '## TODO Write\ndeadline:: 2026-12-09'
+    )
+  })
+
+  it('promotes a stateless dated Node to TODO when setting a deadline', () => {
+    const source = '## buy milk\ndeadline:: 2026-12-10\n'
+    expect(setAgendaRowDeadline(source, 0, '2026-12-09')).toBe(
+      '## TODO buy milk\ndeadline:: 2026-12-09\n'
+    )
+
+    const plain = '## book idea\nbody\n'
+    expect(setAgendaRowDeadline(plain, 0, '2026-12-09')).toBe(
+      '## TODO book idea\ndeadline:: 2026-12-09\nbody\n'
+    )
+  })
+
+  it('heals an unparseable Needs fix value in place without touching the body', () => {
+    const source = '## Broken\ndeadline:: someday\nbody\n'
+    expect(setAgendaRowDeadline(source, 0, '2026-12-09')).toBe(
+      '## TODO Broken\ndeadline:: 2026-12-09\nbody\n'
+    )
+  })
+
+  it('clears only the deadline line, leaving other properties and the body intact', () => {
+    const source = '## TODO Renew\nid:: 7f3c\ndeadline:: 2026-12-01\nbody\n## Child\n'
+    expect(setAgendaRowDeadline(source, 0, null)).toBe(
+      '## TODO Renew\nid:: 7f3c\nbody\n## Child\n'
+    )
+  })
+
+  it('returns the source unchanged when there is no deadline to clear', () => {
+    const source = '## TODO Renew\nid:: 7f3c\nbody\n'
+    expect(setAgendaRowDeadline(source, 0, null)).toBe(source)
+  })
+
+  it('keeps a DONE Task DONE when its deadline changes', () => {
+    const source = '## DONE Renew\ndeadline:: 2026-12-01\n'
+    expect(setAgendaRowDeadline(source, 0, '2026-12-09')).toBe(
+      '## DONE Renew\ndeadline:: 2026-12-09\n'
+    )
+  })
+
+  it('finds a nested heading by offset', () => {
+    const source = '# Parent\n## TODO Child\ndeadline:: 2026-12-01\nbody\n'
+    const offset = source.indexOf('## TODO')
+    expect(setAgendaRowDeadline(source, offset + 3, '2026-12-09')).toBe(
+      '# Parent\n## TODO Child\ndeadline:: 2026-12-09\nbody\n'
+    )
+  })
+
+  it('refuses a missing Node or a stale offset that no longer matches', () => {
+    expect(setAgendaRowDeadline('## TODO Renew\n', 999, '2026-12-09')).toBeNull()
+    expect(setAgendaRowDeadline('## TODO Different\n', 0, '2026-12-09', 'Original')).toBeNull()
+    expect(setAgendaRowDeadline('## TODO Original\n', 0, '2026-12-09', 'Original')).toBe(
+      '## TODO Original\ndeadline:: 2026-12-09\n'
+    )
+  })
+
+  it('re-buckets the Task when the new deadline reaches buildAgenda', () => {
+    const source = '# TODO Overdue chore\ndeadline:: 2026-12-01\n'
+    const edited = setAgendaRowDeadline(source, 0, '2026-12-08')
+    expect(edited).toBe('# TODO Overdue chore\ndeadline:: 2026-12-08\n')
+
+    const agenda = buildAgenda(
+      [node({ title: 'Overdue chore', deadline: '2026-12-08', line: 0, offset: 0 })],
+      monday
+    )
+    expect(agenda.sections.map((section) => section.label)).toEqual(['NEXT 7 DAYS'])
   })
 })
 
