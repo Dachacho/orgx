@@ -297,7 +297,8 @@ async function start(): Promise<void> {
       else reveal.flash(message)
     },
     loadTargets: () => api.linkTargets(),
-    onFollowLink: (target) => void navigator?.followLink(target)
+    onFollowLink: (target) => void navigator?.followLink(target),
+    onOpenExternalUrl: (url) => void api.openExternalUrl(url)
   })
 
   /**

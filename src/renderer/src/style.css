@@ -1426,6 +1426,64 @@ main {
   text-decoration-color: var(--danger);
 }
 
+/* Inline Markdown & external URLs (#30): raw tokens stay editable, the
+   presentation is quiet, and every rule is 0 ms. */
+
+#editor .cm-md-bold {
+  font-weight: 700;
+}
+
+#editor .cm-md-italic {
+  font-style: italic;
+}
+
+#editor .cm-md-strike {
+  color: var(--ink-muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--ink-muted);
+  text-decoration-thickness: 1px;
+}
+
+/* The border is an inset shadow so a code span never nudges the caret or the
+   text after it when the closing backtick arrives. */
+#editor .cm-md-code {
+  border-radius: 3px;
+  background: var(--keycap-bg);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  font-family: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, monospace;
+}
+
+/* Delimiters stay real, editable buffer text and sit back like `[[`/`]]`. */
+#editor .cm-md-delimiter {
+  color: var(--ink-dim);
+  font-style: normal;
+  font-weight: 400;
+  text-decoration: none;
+}
+
+#editor .cm-md-list-marker {
+  color: var(--ink-dim);
+  font-weight: 400;
+}
+
+/* One monochrome surface for a fenced block: no language rainbow. */
+#editor .cm-md-fenced {
+  background: var(--hover);
+}
+
+#editor .cm-external-url {
+  color: var(--link);
+  text-decoration: underline;
+  text-decoration-color: var(--link-rule);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+#editor .cm-external-url:hover {
+  text-decoration-color: var(--link);
+}
+
 #backlinks {
   flex: none;
   width: 100%;

@@ -9,7 +9,9 @@ import { EditorState, Transaction, type Extension, type StateEffect } from '@cod
 import { EditorView, keymap, type KeyBinding } from '@codemirror/view'
 import type { LinkTargetRecord } from '../../shared/api'
 import type { LinkTarget } from '../../shared/links'
+import { createInlineMarkdown } from './inline-markdown'
 import { createLinkEditor } from './link-editor'
+import { listKeymap } from './list-continuation'
 import {
   foldKeymap,
   foldableRange,
@@ -38,6 +40,8 @@ export interface OutlineEditorOptions {
   loadTargets: () => Promise<readonly LinkTargetRecord[]>
   /** Follow a Link through Navigation, so the back stack is shared. */
   onFollowLink: (target: LinkTarget) => void
+  /** Open an external `http(s)://` URL through the main-process allowlist. */
+  onOpenExternalUrl?: (url: string) => void
 }
 
 /** Where to put the caret and the scroll after a Document swap. */
@@ -255,14 +259,22 @@ export function createOutlineEditor(options: OutlineEditorOptions): OutlineEdito
     onFollow: options.onFollowLink
   })
 
+  const inlineMarkdown = createInlineMarkdown({
+    onOpenExternalUrl: options.onOpenExternalUrl ?? (() => {})
+  })
+
   const extensions: Extension = [
     keymap.of([
       // Link keys run first: `Mod-Enter` follows a Link only inside `[[ ]]`,
-      // otherwise it falls through to State cycling, and Tab accepts an open
-      // completion before it demotes a Node.
+      // then a URL, otherwise it falls through to State cycling, and Tab
+      // accepts an open completion before it demotes a Node.
       ...links.keymap,
+      ...inlineMarkdown.keymap,
       ...structureKeymap(options.onNotice),
       ...taskKeymap(options.onNotice),
+      // List continuation runs after the heading-property Enter, so a Node
+      // that owns `deadline::` keeps its property-aware body entry.
+      ...listKeymap,
       ...historyKeymap,
       ...foldKeymap,
       // Back is navigation, not an edit. Mark the chord handled so
@@ -281,6 +293,7 @@ export function createOutlineEditor(options: OutlineEditorOptions): OutlineEdito
     outlineExtensions,
     taskExtensions(options.onNotice),
     links.extension,
+    inlineMarkdown.extension,
     EditorView.updateListener.of((update) => {
       if (!loading && update.docChanged) options.onDocChange(update.state.doc.toString())
     })

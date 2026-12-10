@@ -29,6 +29,8 @@ export interface Harness {
   workspace: string
   userData: string
   pickLog: string
+  /** Where a test build records external URL dispatches instead of opening one. */
+  externalUrlLog: string
   saveDebounceMs: number
   undoSaveDelayMs: number
 }
@@ -51,6 +53,7 @@ export function harness(options: HarnessOptions = {}): Harness {
     workspace,
     userData,
     pickLog: join(root, 'pick.log'),
+    externalUrlLog: join(root, 'external-urls.log'),
     saveDebounceMs: options.saveDebounceMs ?? FAST_TIMER_MS,
     undoSaveDelayMs: options.undoSaveDelayMs ?? FAST_TIMER_MS
   }
@@ -89,6 +92,7 @@ export function launch(
     ORGX_USER_DATA: box.userData,
     ORGX_WORKSPACE_DIR: workspace,
     ORGX_PICK_LOG: box.pickLog,
+    ORGX_EXTERNAL_URL_LOG: box.externalUrlLog,
     ORGX_TEST_UNFOCUSED: '1',
     ORGX_HEADLESS: '1',
     ORGX_SAVE_DEBOUNCE_MS: String(box.saveDebounceMs),

@@ -1,4 +1,5 @@
-import { app, BrowserWindow, ipcMain, nativeTheme } from 'electron'
+import { app, BrowserWindow, ipcMain, nativeTheme, shell } from 'electron'
+import { appendFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { IPC, isDocumentStamp, parseUiPrefs } from '../shared/api'
 import {
@@ -10,6 +11,7 @@ import {
   stampOfSnapshot
 } from './atomic-save'
 import { createDocument, renameDocument } from './documents'
+import { openExternalUrl } from './external-url'
 import { createPrefsStore } from './prefs'
 import {
   inspectStoredWorkspace,
@@ -29,6 +31,8 @@ const processStart = performance.now()
 /** Test hooks must not be reachable from a shipped build. */
 const testHooks = !app.isPackaged
 const saveTimings = resolveSaveTimings(testHooks, process.env)
+/** E2E asks for real dispatch without launching the system browser. */
+const externalUrlLog = testHooks ? (process.env.ORGX_EXTERNAL_URL_LOG ?? '') || null : null
 
 if (testHooks && process.env.ORGX_USER_DATA) app.setPath('userData', process.env.ORGX_USER_DATA)
 
@@ -255,6 +259,20 @@ function registerIpc(): void {
   ipcMain.handle(IPC.prefsRead, async () => {
     await requireOpened()
     return prefsStore.read()
+  })
+
+  ipcMain.handle(IPC.openExternalUrl, (_event, raw: unknown) => {
+    if (typeof raw !== 'string') return false
+
+    return openExternalUrl(raw, (url) => {
+      if (externalUrlLog !== null) {
+        appendFileSync(externalUrlLog, `${url}\n`, 'utf8')
+        return
+      }
+      void shell.openExternal(url).catch(() => {
+        // A failed browser launch changes no buffer; the renderer stays calm.
+      })
+    })
   })
 
   ipcMain.handle(IPC.prefsWrite, async (_event, input: unknown) => {

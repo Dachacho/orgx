@@ -107,7 +107,9 @@ const api: OrgxApi = {
     parseRenameDocumentResult(await ipcRenderer.invoke(IPC.rename, documentPath, title)),
   readPrefs: async (): Promise<UiPrefs> => parseUiPrefs(await ipcRenderer.invoke(IPC.prefsRead)),
   writePrefs: async (prefs: UiPrefs): Promise<UiPrefs> =>
-    parseUiPrefs(await ipcRenderer.invoke(IPC.prefsWrite, prefs))
+    parseUiPrefs(await ipcRenderer.invoke(IPC.prefsWrite, prefs)),
+  openExternalUrl: async (url: string): Promise<boolean> =>
+    Boolean(await ipcRenderer.invoke(IPC.openExternalUrl, url))
 }
 
 contextBridge.exposeInMainWorld('orgx', api)

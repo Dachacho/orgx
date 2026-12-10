@@ -153,6 +153,11 @@ export interface OrgxApi {
   renameDocument(documentPath: string, title: string): Promise<RenameDocumentResult>
   readPrefs(): Promise<UiPrefs>
   writePrefs(prefs: UiPrefs): Promise<UiPrefs>
+  /**
+   * Open an external `http:` or `https:` URL in the system browser. Main
+   * re-checks the protocol, so any other scheme is refused.
+   */
+  openExternalUrl(url: string): Promise<boolean>
 }
 
 /** Read a stamp out of an untrusted value, naming the field that drifted. */
@@ -486,5 +491,6 @@ export const IPC = {
   create: 'doc:create',
   rename: 'doc:rename',
   prefsRead: 'prefs:read',
-  prefsWrite: 'prefs:write'
+  prefsWrite: 'prefs:write',
+  openExternalUrl: 'app:open-external-url'
 } as const
