@@ -20,6 +20,9 @@ function todayText(box: Harness): string {
 }
 
 async function openCapture(window: Page): Promise<void> {
+  // A previous capture whose write is still settling owns the shell; wait for
+  // it to close so this press opens a fresh one instead of feeding the old one.
+  await expect(window.locator('.overlay')).toHaveCount(0)
   await window.keyboard.press(`${mod}+n`)
   await expect(window.locator('.overlay')).toHaveAttribute('aria-label', 'Quick capture')
   await expect(window.locator('.overlay-input')).toBeFocused()

@@ -150,6 +150,7 @@ button:focus-visible {
   align-items: center;
   gap: 16px;
   padding: 0 12px 0 80px;
+  border-bottom: 1px solid var(--hairline);
   user-select: none;
   -webkit-app-region: drag;
 }
@@ -162,56 +163,56 @@ button:focus-visible {
   -webkit-app-region: no-drag;
 }
 
-/* Whisper-thin inline tabs: Stream, then up to four recent topic Documents. */
-.workbench-tabs {
+/* One location breadcrumb, never a row of shifting MRU tabs. */
+.topbar-breadcrumb {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 8px;
   min-width: 0;
   overflow: hidden;
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: nowrap;
   -webkit-app-region: no-drag;
 }
 
-.workbench-tab {
-  appearance: none;
-  display: inline-flex;
-  align-items: center;
+.breadcrumb-dot {
   flex: none;
-  max-width: 18ch;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.breadcrumb-link {
+  appearance: none;
+  flex: none;
   height: 24px;
-  padding: 0 8px;
-  overflow: hidden;
+  padding: 0 2px;
   border: 0;
-  border-radius: 4px;
   background: none;
   color: var(--ink-muted);
   font: inherit;
   font-size: 12px;
-  line-height: 1.35;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   cursor: pointer;
 }
 
-.workbench-tab:hover {
-  background: var(--hover);
+.breadcrumb-link:hover {
   color: var(--ink);
 }
 
-.workbench-tab-active {
-  background: var(--active);
+.breadcrumb-separator {
+  flex: none;
+  color: var(--ink-dim);
+}
+
+.breadcrumb-current {
+  min-width: 0;
+  overflow: hidden;
   color: var(--ink);
   font-weight: 600;
-}
-
-.workbench-tab-stream::before {
-  content: '';
-  flex: none;
-  width: 5px;
-  height: 5px;
-  margin-right: 6px;
-  border-radius: 50%;
-  background: var(--accent);
+  text-overflow: ellipsis;
 }
 
 .topbar-right {
@@ -463,13 +464,20 @@ button:focus-visible {
 }
 
 .focus-list {
+  padding: 0;
+}
+
+/* One scroll region: open Tasks, All clear, then DONE TODAY flow from the top
+   directly beneath `+ Add task...` instead of being pinned to the bottom. */
+.focus-body {
+  flex: 1;
   min-height: 0;
-  padding: 0 8px;
+  padding: 0 8px 10px;
   overflow-y: auto;
 }
 
 #focus-open {
-  flex: 1;
+  flex: none;
 }
 
 .focus-section {
@@ -635,7 +643,7 @@ button:focus-visible {
 
 .focus-clear {
   flex: none;
-  padding: 12px 16px;
+  padding: 12px 8px;
   color: var(--done);
   font-size: 12px;
   line-height: 1.4;
@@ -649,7 +657,6 @@ button:focus-visible {
   flex: none;
   display: flex;
   flex-direction: column;
-  max-height: 34vh;
   border-top: 1px solid var(--hairline);
 }
 
@@ -881,22 +888,67 @@ main {
 }
 
 .stream-day-body {
-  cursor: text;
+  cursor: default;
 }
 
+/* The read-only outline matches the live editor: dimmed hashes, one inward
+   step per level, heading colors, Task badges, and collapsed chips. */
 .stream-line {
+  --stream-indent: 0;
   min-height: 1.6em;
+  padding-left: var(--stream-indent);
   color: var(--ink-muted);
   font-size: 13px;
   line-height: 1.6;
+}
+
+.stream-line-blank {
+  min-height: 0.8em;
+}
+
+.stream-line-body,
+.stream-line-blank {
+  padding-left: calc(var(--stream-indent) + var(--outline-body-inset));
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .stream-line-heading {
+  padding-top: 0.5em;
   color: var(--ink);
   font-weight: 600;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.stream-line-heading:first-child {
+  padding-top: 0;
+}
+
+.stream-line-depth-0,
+.stream-line-depth-1 {
+  --stream-indent: 0;
+}
+
+.stream-line-depth-2 {
+  --stream-indent: calc(1 * var(--outline-step));
+}
+
+.stream-line-depth-3 {
+  --stream-indent: calc(2 * var(--outline-step));
+}
+
+.stream-line-depth-4 {
+  --stream-indent: calc(3 * var(--outline-step));
+}
+
+.stream-line-depth-5 {
+  --stream-indent: calc(4 * var(--outline-step));
+}
+
+.stream-line-depth-6 {
+  --stream-indent: calc(5 * var(--outline-step));
 }
 
 .stream-line-level-1 {
@@ -905,51 +957,76 @@ main {
 }
 
 .stream-line-level-2 {
-  padding-left: calc(1 * var(--outline-step));
   color: var(--h2);
 }
 
 .stream-line-level-3 {
-  padding-left: calc(2 * var(--outline-step));
   color: var(--h3);
 }
 
 .stream-line-level-4 {
-  padding-left: calc(3 * var(--outline-step));
   color: var(--h4);
 }
 
-.stream-line-level-5 {
-  padding-left: calc(4 * var(--outline-step));
-  color: var(--h5);
-}
-
+.stream-line-level-5,
 .stream-line-level-6 {
-  padding-left: calc(5 * var(--outline-step));
   color: var(--h5);
 }
 
-.stream-editor-mount {
+.stream-line-hashes {
+  margin-right: 0.5ch;
+  color: var(--ink-dim);
+  font-weight: 400;
+}
+
+.stream-line-done-title {
+  text-decoration: line-through;
+  text-decoration-color: var(--ink-dim);
+  text-decoration-thickness: 1px;
+}
+
+.stream-line-invalid {
+  text-decoration: underline dotted var(--danger);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+/* Preview chips are read-only: the pointer only shows that nothing is a button. */
+.stream-day-body .state-badge,
+.stream-day-body .deadline-chip,
+.stream-day-body .closed-chip {
+  cursor: default;
+}
+
+.stream-day-mount {
   width: 100%;
 }
 
+/* Today is the live editor: auto-sized to its content, never a fixed 520px
+   dead box, and with no second scrollbar nested inside Stream. */
 #app[data-view='stream'] #editor {
   flex: none;
   width: 100%;
   max-width: none;
-  height: min(58vh, 520px);
+  height: auto;
+  min-height: 2.6em;
 }
 
 #app[data-view='stream'] #editor .cm-editor {
-  height: 100%;
+  height: auto;
 }
 
 #app[data-view='stream'] #editor .cm-scroller {
-  padding-bottom: 24px;
+  overflow: visible;
+  padding-bottom: 4px;
 }
 
 #app[data-view='stream'] #editor .cm-content {
   min-height: 2.6em;
+}
+
+#editor .cm-placeholder {
+  color: var(--ink-muted);
 }
 
 .stream-more {
@@ -975,40 +1052,6 @@ main {
 
 .stream-more[hidden] {
   display: none;
-}
-
-/* One quiet inline quick-entry line, no form chrome. */
-.jot-form {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  margin-top: 6px;
-  padding: 3px 2px;
-  border-top: 1px solid var(--hairline);
-}
-
-.jot-hash {
-  flex: none;
-  color: var(--ink-dim);
-  font-size: 13px;
-}
-
-.jot-input {
-  flex: 1;
-  min-width: 0;
-  padding: 1px 0;
-  border: 0;
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-  font-size: 13px;
-  line-height: 1.6;
-  caret-color: var(--accent);
-  outline: none;
-}
-
-.jot-input::placeholder {
-  color: var(--ink-muted);
 }
 
 #editor {

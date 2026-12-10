@@ -206,7 +206,7 @@ test('the sidebar toggles, lists Today and Documents, and remembers being open',
   const sidebar = first.window.locator('#sidebar')
   await expect(sidebar).toBeVisible()
   await expect(first.window.locator('#sidebar-toggle')).toHaveAttribute('aria-expanded', 'true')
-  await expect(sidebar).toContainText('TODAY')
+  await expect(sidebar).toContainText('STREAM')
   await expect(sidebar).toContainText('AGENDA')
   await expect(sidebar).toContainText('DOCUMENTS')
 

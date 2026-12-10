@@ -6,7 +6,8 @@ import {
   buildFocusBoard,
   completionMeter,
   deriveStreamDays,
-  formatStreamDayHeader
+  formatStreamDayHeader,
+  topicDocuments
 } from '../../src/shared/workbench'
 
 // The suite runs on Pacific/Kiritimati (UTC+14). These instants are local, so a
@@ -145,5 +146,18 @@ describe('completionMeter', () => {
 describe('allClearLabel', () => {
   it('names the local day without confetti', () => {
     expect(allClearLabel(thursday)).toBe('All clear · THU 12/10 ✓')
+  })
+})
+
+describe('topicDocuments', () => {
+  it('keeps topic Documents and drops Daily Documents from the sidebar list', () => {
+    const documents = [
+      summary('2026-12-10'),
+      summary('2026-12-09'),
+      summary('Alpha', false),
+      summary('Beta', false)
+    ]
+
+    expect(topicDocuments(documents).map((document) => document.title)).toEqual(['Alpha', 'Beta'])
   })
 })

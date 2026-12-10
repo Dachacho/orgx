@@ -157,9 +157,17 @@ export async function open(
 
 /** The buffer as CodeMirror renders it, one line per editor line. */
 export function editorText(window: Page): Promise<string> {
-  return window
-    .locator('#editor .cm-line')
-    .evaluateAll((lines) => lines.map((line) => line.textContent ?? '').join('\n'))
+  return window.locator('#editor .cm-line').evaluateAll((lines) =>
+    lines
+      .map((line) => {
+        const copy = line.cloneNode(true) as HTMLElement
+        for (const placeholder of copy.querySelectorAll('.cm-placeholder')) {
+          placeholder.remove()
+        }
+        return copy.textContent ?? ''
+      })
+      .join('\n')
+  )
 }
 
 /** Focus the editor, go to the end of the buffer, and type. */

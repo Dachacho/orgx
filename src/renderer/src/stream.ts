@@ -1,61 +1,96 @@
 /**
  * The left pane's continuous Stream view.
  *
- * Today's block owns the live CodeMirror editor (moved in by the shell) and one
- * quiet `# jot...` line; earlier Daily Documents render as calm previews that
- * open their exact `YYYY-MM-DD.md` file when clicked. The view only presents
- * and collects words; navigation, saving and conflict handling stay in the
- * navigator.
+ * Today *is* the live CodeMirror editor (moved in by the shell); earlier Daily
+ * Documents render the same outline read-only. Clicking any day asks the shell
+ * to load that day's `YYYY-MM-DD.md` and mount the same editor inline inside
+ * that day's block. The view only presents and collects words; navigation,
+ * saving and conflict handling stay in the navigator.
  */
 
 import type { StreamDay } from '../../shared/workbench'
+import { streamPreview, type StreamPreviewLine } from './stream-preview'
 
 export interface StreamDayView extends StreamDay {
   /** The Document body, already split from any `title::` line. */
   text: string
+  /** This day currently owns the live editor. */
+  active: boolean
 }
 
 export interface StreamCallbacks {
   onOpenDay: (day: StreamDayView) => void
-  /** Append the line to today's Daily Document. Resolves false to keep the text. */
-  onJot: (line: string) => Promise<boolean>
+  /** Bring the editor back to Today's block at the top of Stream. */
+  onOpenToday: () => void
   onLoadMore: () => void
 }
 
-const HEADING = /^(#{1,6})[ \t]+(.*)$/
+function lineElement(line: StreamPreviewLine): HTMLElement {
+  const element = document.createElement('div')
+  element.className = `stream-line stream-line-depth-${line.level}`
 
-function previewLines(text: string): HTMLElement[] {
-  const lines = text
-    .split(/\r\n|\r|\n/)
-    .map((line) => line.trimEnd())
-    .filter((line) => line.trim() !== '')
-    .slice(0, 12)
-
-  return lines.map((line) => {
-    const element = document.createElement('div')
-    element.className = 'stream-line'
-
-    const heading = HEADING.exec(line)
-    if (heading !== null) {
-      const level = Math.min(heading[1]!.length, 6)
-      element.classList.add('stream-line-heading', `stream-line-level-${level}`)
-      element.textContent = heading[2]!.trim()
-    } else {
-      element.textContent = line
-    }
-
+  if (line.kind === 'blank') {
+    element.classList.add('stream-line-blank')
+    element.setAttribute('aria-hidden', 'true')
     return element
-  })
+  }
+
+  if (line.kind === 'body') {
+    element.classList.add('stream-line-body')
+    if (line.invalid) element.classList.add('stream-line-invalid')
+    element.textContent = line.text
+    return element
+  }
+
+  element.classList.add('stream-line-heading', `stream-line-level-${line.level}`)
+
+  const hashes = document.createElement('span')
+  hashes.className = 'stream-line-hashes'
+  hashes.textContent = line.hashes
+  element.append(hashes)
+
+  if (line.state !== null) {
+    const badge = document.createElement('span')
+    badge.className = 'state-badge stream-state-badge'
+    badge.dataset.state = line.state
+    badge.textContent = line.state
+    element.append(badge)
+  }
+
+  const title = document.createElement('span')
+  title.className = 'stream-line-title'
+  if (line.state === 'DONE') title.classList.add('stream-line-done-title')
+  title.textContent = line.text
+  element.append(title)
+
+  if (line.deadline !== null) {
+    const chip = document.createElement('span')
+    chip.className = 'deadline-chip stream-chip'
+    chip.dataset.overdue = line.deadline.overdue ? 'true' : 'false'
+    chip.textContent = line.deadline.label
+    element.append(chip)
+  }
+
+  if (line.closed !== null) {
+    const chip = document.createElement('span')
+    chip.className = 'closed-chip stream-chip'
+    chip.textContent = line.closed.label
+    element.append(chip)
+  }
+
+  return element
 }
 
-function dayBlock(day: StreamDayView, onOpen: (day: StreamDayView) => void): HTMLElement {
+function renderPreview(body: HTMLElement, text: string): void {
+  body.replaceChildren(...streamPreview(text).map(lineElement))
+}
+
+function dayBlock(day: StreamDayView, callbacks: StreamCallbacks): HTMLElement {
   const block = document.createElement('article')
   block.className = 'stream-day'
   block.dataset.streamDay = day.iso
   block.dataset.documentPath = day.documentPath
-  block.tabIndex = 0
-  block.setAttribute('role', 'button')
-  block.setAttribute('aria-label', `Open ${day.header}`)
+  block.dataset.active = day.active ? 'true' : 'false'
 
   const header = document.createElement('header')
   header.className = 'stream-day-header'
@@ -72,68 +107,118 @@ function dayBlock(day: StreamDayView, onOpen: (day: StreamDayView) => void): HTM
 
   const body = document.createElement('div')
   body.className = 'stream-day-body'
-  body.append(...previewLines(day.text))
+  const mount = document.createElement('div')
+  mount.className = 'stream-day-mount'
 
-  block.append(header, body)
-  block.addEventListener('click', () => onOpen(day))
-  block.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault()
-      onOpen(day)
-    }
-  })
+  if (day.active) {
+    body.hidden = true
+    block.setAttribute('role', 'group')
+    block.setAttribute('aria-label', `Editing ${day.header}`)
+  } else {
+    renderPreview(body, day.text)
+    block.tabIndex = 0
+    block.setAttribute('role', 'button')
+    block.setAttribute('aria-label', `Open ${day.header}`)
 
+    const open = (): void => callbacks.onOpenDay(day)
+    block.addEventListener('click', open)
+    block.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault()
+        open()
+      }
+    })
+  }
+
+  block.append(header, body, mount)
   return block
 }
 
+/**
+ * Reconcile the past-day blocks in place. The active block owns the live
+ * editor, so it is never recreated while it stays active; moving the editor
+ * out of the DOM would take focus with it.
+ */
+function reconcile(past: HTMLElement, elements: readonly HTMLElement[]): void {
+  const desired = new Set(elements)
+  for (const child of [...past.children]) {
+    if (!desired.has(child as HTMLElement)) child.remove()
+  }
+
+  elements.forEach((element, index) => {
+    const current = past.children[index]
+    if (current !== element) past.insertBefore(element, current ?? null)
+  })
+}
+
 export class StreamView {
+  private readonly todayBlock: HTMLElement
   private readonly moreButton: HTMLButtonElement
-  private readonly jotInput: HTMLInputElement
 
   constructor(
     private readonly root: HTMLElement,
     private readonly todayLabel: HTMLElement,
     private readonly todayFile: HTMLElement,
+    private readonly todayBody: HTMLElement,
+    private readonly todayMount: HTMLElement,
     private readonly past: HTMLElement,
     moreButton: HTMLButtonElement,
-    private readonly jotForm: HTMLFormElement,
-    jotInput: HTMLInputElement,
     private readonly callbacks: StreamCallbacks
   ) {
     this.moreButton = moreButton
-    this.jotInput = jotInput
+    this.todayBlock = todayLabel.closest('.stream-day') ?? root
 
     this.moreButton.addEventListener('click', () => this.callbacks.onLoadMore())
-    this.jotForm.addEventListener('submit', (event) => {
-      event.preventDefault()
-      void this.submitJot()
-    })
-    // An IME's Enter confirms a candidate; it must not capture a half-typed line.
-    this.jotInput.addEventListener('keydown', (event) => {
-      if (event.isComposing || event.keyCode === 229) event.preventDefault()
+    this.todayBlock.addEventListener('click', (event) => {
+      if (this.todayBlock.dataset.active === 'true') return
+      const target = event.target
+      if (target instanceof Element && target.closest('#editor') !== null) return
+      this.callbacks.onOpenToday()
     })
   }
 
-  renderToday(header: string, fileName: string): void {
+  renderToday(header: string, fileName: string, text: string, active: boolean): void {
     this.todayLabel.textContent = header
     this.todayFile.textContent = fileName
+    this.todayBlock.dataset.active = active ? 'true' : 'false'
+    this.todayBody.hidden = active
+    this.todayMount.hidden = !active
+
+    if (active) this.todayBody.replaceChildren()
+    else renderPreview(this.todayBody, text)
   }
 
   renderDays(days: readonly StreamDayView[], hasMore: boolean): void {
-    const blocks = days.map((day) => dayBlock(day, this.callbacks.onOpenDay))
-    this.past.replaceChildren(...blocks)
+    const existingActive = this.past.querySelector<HTMLElement>('.stream-day[data-active="true"]')
+    const activeIso = days.find((day) => day.active)?.iso ?? null
+    const reuse =
+      existingActive !== null && activeIso !== null && existingActive.dataset.streamDay === activeIso
+        ? existingActive
+        : null
+
+    const elements = days.map((day) =>
+      reuse !== null && day.active && day.iso === activeIso
+        ? reuse
+        : dayBlock(day, this.callbacks)
+    )
+
+    reconcile(this.past, elements)
     this.moreButton.hidden = !hasMore
   }
 
-  focusJot(): void {
-    this.jotInput.focus()
+  /** The element the live editor belongs in for a day's ISO date. */
+  mountFor(iso: string, todayIso: string): HTMLElement | null {
+    if (iso === todayIso) return this.todayMount
+    return this.past.querySelector<HTMLElement>(
+      `.stream-day[data-stream-day="${iso}"] .stream-day-mount`
+    )
   }
 
-  private async submitJot(): Promise<void> {
-    const line = this.jotInput.value.trim()
-    if (line === '') return
-    this.jotInput.value = ''
-    const written = await this.callbacks.onJot(line)
-    if (!written) this.jotInput.value = line
+  scrollTop(): number {
+    return this.root.scrollTop
+  }
+
+  setScrollTop(top: number): void {
+    this.root.scrollTop = top
   }
 }
