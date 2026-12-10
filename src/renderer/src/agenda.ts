@@ -87,7 +87,8 @@ export class AgendaView {
     this.lastSelectedId = this.rows[this.active]?.id ?? null
 
     if (!wasOpen) this.root.focus()
-    else if (this.active >= 0) this.rowElements[this.active]?.scrollIntoView({ block: 'nearest' })
+    // An in-place refresh keeps the person's scroll; the active row may have
+    // moved, but yanking the list under them is worse than a quiet selection.
   }
 
   hide(): void {

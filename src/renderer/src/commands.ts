@@ -14,7 +14,7 @@ export const NAVIGATION_COMMANDS: readonly RevealCommand[] = [
   { id: 'switch', keys: [commandKey, 'K'], label: 'Switch' },
   { id: 'search', keys: [commandKey, 'F'], label: 'Search' },
   { id: 'agenda', keys: [commandKey, '⇧', 'A'], label: 'Agenda' },
-  { id: 'sidebar', keys: [commandKey, '\\'], label: 'Sidebar' }
+  { id: 'focus', keys: [commandKey, '\\'], label: 'Focus' }
 ]
 
 export const OVERLAY_COMMANDS: readonly RevealCommand[] = [

@@ -155,6 +155,18 @@ describe('navigation payloads across IPC', () => {
   it('parses prefs and refuses a malformed recents list', () => {
     expect(parseUiPrefs({ sidebarCollapsed: false, recentDocuments: ['/ws/a.md'] })).toEqual({
       sidebarCollapsed: false,
+      focusRailCollapsed: false,
+      recentDocuments: ['/ws/a.md']
+    })
+    expect(
+      parseUiPrefs({
+        sidebarCollapsed: true,
+        focusRailCollapsed: true,
+        recentDocuments: ['/ws/a.md']
+      })
+    ).toEqual({
+      sidebarCollapsed: true,
+      focusRailCollapsed: true,
       recentDocuments: ['/ws/a.md']
     })
     expect(() =>

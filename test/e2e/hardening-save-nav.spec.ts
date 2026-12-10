@@ -46,7 +46,7 @@ function copyText(workspace: string, name: string): string {
 
 async function openSidebar(window: Page): Promise<void> {
   const sidebar = window.locator('#sidebar')
-  if (await sidebar.isHidden()) await window.keyboard.press(`${mod}+\\`)
+  if (await sidebar.isHidden()) await window.locator('#sidebar-toggle').click()
   await expect(sidebar).toBeVisible()
 }
 
