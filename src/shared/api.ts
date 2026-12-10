@@ -110,6 +110,49 @@ export interface UiPrefs {
   recentDocuments: string[]
 }
 
+/** Whether the OS global capture shortcut is awake, and why it is not. */
+export interface GlobalCaptureStatus {
+  registered: boolean
+  /** A one-line Reveal notice when registration failed, or null. */
+  notice: string | null
+}
+
+export interface CapturePanelRect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+/** The floating panel's window options, exposed only to the test build. */
+export interface CapturePanelInfo {
+  title: string
+  type: string | null
+  frame: boolean
+  resizable: boolean
+  minimizable: boolean
+  maximizable: boolean
+  fullscreenable: boolean
+  skipTaskbar: boolean
+  alwaysOnTop: boolean
+  alwaysOnTopLevel: string | null
+  visibleOnAllWorkspaces: boolean
+  bounds: CapturePanelRect | null
+  /** The display work area the panel was centred in. */
+  workArea: CapturePanelRect | null
+  visible: boolean
+}
+
+/** The tiny bridge the floating capture renderer is allowed to use. */
+export interface OrgxCaptureApi {
+  /** Write one line to today; resolves false when nothing was written. */
+  submit(line: string): Promise<boolean>
+  /** Hide the panel without writing. */
+  dismiss(): void
+  /** Clear and refocus the bar after the main process reuses the window. */
+  onReset(handler: () => void): void
+}
+
 export interface OrgxApi {
   /**
    * The save and undo clocks this build runs with. Main hands a test build a
@@ -158,6 +201,17 @@ export interface OrgxApi {
    * re-checks the protocol, so any other scheme is refused.
    */
   openExternalUrl(url: string): Promise<boolean>
+  /** Whether the global capture shortcut registered at launch. */
+  globalCaptureStatus(): Promise<GlobalCaptureStatus>
+  /**
+   * Main asks this window to append a line captured from the floating panel.
+   * The renderer answers with the same `captureToToday` path as `⌘N`.
+   */
+  onCaptureRequest(handler: (line: string) => Promise<boolean>): void
+  /** Test-only: summon or dismiss the floating capture panel. */
+  testToggleGlobalCapture(): Promise<boolean>
+  /** Test-only: the floating panel's window options, or null before creation. */
+  testGlobalCapturePanel(): Promise<CapturePanelInfo | null>
 }
 
 /** Read a stamp out of an untrusted value, naming the field that drifted. */
@@ -472,6 +526,76 @@ export function parseUiPrefs(input: unknown): UiPrefs {
   return { sidebarCollapsed: input.sidebarCollapsed, focusRailCollapsed, recentDocuments }
 }
 
+export function parseGlobalCaptureStatus(input: unknown): GlobalCaptureStatus {
+  if (!isRecord(input)) throw new Error('capture: status expects an object')
+  if (typeof input.registered !== 'boolean') {
+    throw new Error('capture: registered must be a boolean')
+  }
+  if (input.notice !== null && typeof input.notice !== 'string') {
+    throw new Error('capture: notice must be a string or null')
+  }
+  return { registered: input.registered, notice: input.notice }
+}
+
+function parseCaptureRect(input: unknown, label: string): CapturePanelRect | null {
+  if (input === null) return null
+  if (!isRecord(input)) throw new Error(`${label}: rect must be an object or null`)
+  return {
+    x: requireFinite(input, 'x', label),
+    y: requireFinite(input, 'y', label),
+    width: requireFinite(input, 'width', label),
+    height: requireFinite(input, 'height', label)
+  }
+}
+
+export function parseCapturePanelInfo(input: unknown): CapturePanelInfo | null {
+  if (input === null) return null
+  if (!isRecord(input)) throw new Error('capture: panel must be an object or null')
+
+  const type = input.type
+  if (type !== null && typeof type !== 'string') {
+    throw new Error('capture: panel type must be a string or null')
+  }
+  const alwaysOnTopLevel = input.alwaysOnTopLevel
+  if (alwaysOnTopLevel !== null && typeof alwaysOnTopLevel !== 'string') {
+    throw new Error('capture: alwaysOnTopLevel must be a string or null')
+  }
+
+  const booleans = [
+    'frame',
+    'resizable',
+    'minimizable',
+    'maximizable',
+    'fullscreenable',
+    'skipTaskbar',
+    'alwaysOnTop',
+    'visibleOnAllWorkspaces',
+    'visible'
+  ] as const
+  for (const key of booleans) {
+    if (typeof input[key] !== 'boolean') {
+      throw new Error(`capture: panel ${key} must be a boolean`)
+    }
+  }
+
+  return {
+    title: requireString(input, 'title', 'capture: panel'),
+    type,
+    frame: input.frame as boolean,
+    resizable: input.resizable as boolean,
+    minimizable: input.minimizable as boolean,
+    maximizable: input.maximizable as boolean,
+    fullscreenable: input.fullscreenable as boolean,
+    skipTaskbar: input.skipTaskbar as boolean,
+    alwaysOnTop: input.alwaysOnTop as boolean,
+    alwaysOnTopLevel,
+    visibleOnAllWorkspaces: input.visibleOnAllWorkspaces as boolean,
+    bounds: parseCaptureRect(input.bounds, 'capture: panel bounds'),
+    workArea: parseCaptureRect(input.workArea, 'capture: panel workArea'),
+    visible: input.visible as boolean
+  }
+}
+
 /** One place for the channel names, so main and preload cannot drift. */
 export const IPC = {
   launch: 'app:launch',
@@ -492,5 +616,13 @@ export const IPC = {
   rename: 'doc:rename',
   prefsRead: 'prefs:read',
   prefsWrite: 'prefs:write',
-  openExternalUrl: 'app:open-external-url'
+  openExternalUrl: 'app:open-external-url',
+  captureStatus: 'capture:status',
+  captureSubmit: 'capture:submit',
+  captureDismiss: 'capture:dismiss',
+  captureReset: 'capture:reset',
+  captureRequest: 'capture:request',
+  captureResponse: 'capture:response',
+  captureTestToggle: 'capture:test-toggle',
+  captureTestPanel: 'capture:test-panel'
 } as const

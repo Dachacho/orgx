@@ -541,6 +541,15 @@ async function start(): Promise<void> {
     }
   })
 
+  /**
+   * The floating panel's commit path is this window's own `⌘N` path: a clean
+   * Today appends to the live buffer, dirty edits flush first, and the Index
+   * and Focus rail refresh exactly as they do for an in-app capture.
+   */
+  api.onCaptureRequest(async (line) => {
+    return currentNavigator.value?.captureToToday(line) ?? false
+  })
+
   function openSwitcher(): void {
     const items = api.switcherItems()
     overlay.open({
@@ -728,6 +737,16 @@ async function start(): Promise<void> {
   reveal.start()
   reveal.setSaveState({ kind: 'idle' })
   editor.start()
+
+  // A shortcut another app already owns is explained once, on the Reveal line.
+  void api
+    .globalCaptureStatus()
+    .then((status) => {
+      if (status.notice !== null) reveal.flash(status.notice)
+    })
+    .catch(() => {
+      // A missing status reply changes no buffer; the rest of the app is calm.
+    })
 
   rootElement.dataset.ready = 'true'
   api.editable()

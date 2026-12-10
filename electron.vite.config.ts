@@ -1,3 +1,4 @@
+import { resolve } from 'node:path'
 import { defineConfig } from 'electron-vite'
 
 // A shipped bundle never carries source maps: the packaged `.app` is what a
@@ -6,5 +7,15 @@ import { defineConfig } from 'electron-vite'
 export default defineConfig({
   main: { build: { sourcemap: false } },
   preload: { build: { sourcemap: false } },
-  renderer: { build: { sourcemap: false } }
+  renderer: {
+    build: {
+      sourcemap: false,
+      rollupOptions: {
+        input: {
+          index: resolve('src/renderer/index.html'),
+          capture: resolve('src/renderer/capture.html')
+        }
+      }
+    }
+  }
 })
