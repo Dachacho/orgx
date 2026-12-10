@@ -174,9 +174,15 @@ async function start(): Promise<void> {
     {
       onJump: (row) => void navigator?.jumpToAgenda(row),
       onToggle: (row) => void navigator?.toggleAgendaState(row),
+      onReschedule: (row, isoDate) =>
+        navigator?.rescheduleAgendaRow(row, isoDate) ?? Promise.resolve(false),
       onCloseTask: (row) => void navigator?.closeDoneTask(row),
       onCloseAll: () => void navigator?.closeAllDoneTasks(),
       onClose: () => void navigator?.closeAgenda(),
+      onNotice: (message) => {
+        if (message === null) reveal.clear()
+        else reveal.flash(message)
+      },
       onRevealZone: (zone) => reveal.show(zone)
     }
   )
