@@ -101,8 +101,9 @@ test('clean Today in Stream rolls forward without creating the new file', async 
   await expect(window.locator('#stream-today .stream-day-mount #editor')).toBeVisible()
   await typeInEditor(window, '# Fresh start\n')
 
-  await expect.poll(() => existsSync(dayFile(box.workspace, next)), FAST_POLL).toBe(true)
-  expect(readTextOrEmpty(dayFile(box.workspace, next))).toBe('# Fresh start\n')
+  await expect
+    .poll(() => readTextOrEmpty(dayFile(box.workspace, next)), FAST_POLL)
+    .toBe('# Fresh start\n')
   expect(readTextOrEmpty(todayFile(box.workspace))).toBe(source)
 
   await app.close()
