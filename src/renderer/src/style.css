@@ -2266,8 +2266,45 @@ main {
   display: none;
 }
 
+/*
+ * The floating global-capture window (#28) is only the bar: the native panel
+ * positions itself at 14% of the display, so the overlay shell drops its own
+ * backdrop and top anchor. Same surface, hairline, radius and shadow.
+ */
+body.capture-window {
+  background: transparent;
+}
+
+.capture-window .overlay-root {
+  position: static;
+  height: 100%;
+  padding: 8px;
+}
+
+.capture-window .overlay-scrim {
+  display: none;
+}
+
+.capture-window .overlay {
+  position: static;
+  width: 100%;
+  max-height: none;
+  transform: none;
+  animation: capture-in var(--fast) var(--ease-out);
+}
+
+@keyframes capture-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .overlay {
+  .overlay,
+  .capture-window .overlay {
     animation: none;
   }
 

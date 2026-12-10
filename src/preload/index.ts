@@ -3,11 +3,13 @@ import {
   IPC,
   parseBacklinkRecords,
   parseBootstrapState,
+  parseCapturePanelInfo,
   parseCreateDocumentResult,
   parseDocumentSaved,
   parseDocumentSnapshot,
   parseDocumentSummaries,
   parseDocumentWriteResult,
+  parseGlobalCaptureStatus,
   parseLaunchState,
   parseLinkTargetRecords,
   parseRenameDocumentResult,
@@ -16,15 +18,18 @@ import {
   parseUiPrefs,
   type BacklinkRecord,
   type BootstrapState,
+  type CapturePanelInfo,
   type CreateDocumentResult,
   type DocumentSaved,
   type DocumentSnapshot,
   type DocumentStamp,
   type DocumentSummary,
   type DocumentWriteResult,
+  type GlobalCaptureStatus,
   type LaunchState,
   type LinkTargetRecord,
   type OrgxApi,
+  type OrgxCaptureApi,
   type RenameDocumentResult,
   type SearchRecord,
   type SwitcherRecord,
@@ -109,7 +114,41 @@ const api: OrgxApi = {
   writePrefs: async (prefs: UiPrefs): Promise<UiPrefs> =>
     parseUiPrefs(await ipcRenderer.invoke(IPC.prefsWrite, prefs)),
   openExternalUrl: async (url: string): Promise<boolean> =>
-    Boolean(await ipcRenderer.invoke(IPC.openExternalUrl, url))
+    Boolean(await ipcRenderer.invoke(IPC.openExternalUrl, url)),
+  globalCaptureStatus: async (): Promise<GlobalCaptureStatus> =>
+    parseGlobalCaptureStatus(await ipcRenderer.invoke(IPC.captureStatus)),
+  onCaptureRequest: (handler: (line: string) => Promise<boolean>): void => {
+    ipcRenderer.on(IPC.captureRequest, (_event, requestId: unknown, line: unknown) => {
+      if (typeof requestId !== 'string' || typeof line !== 'string') return
+      Promise.resolve()
+        .then(() => handler(line))
+        .catch(() => false)
+        .then((written) => {
+          ipcRenderer.send(IPC.captureResponse, requestId, written === true)
+        })
+    })
+  },
+  testToggleGlobalCapture: async (): Promise<boolean> =>
+    Boolean(await ipcRenderer.invoke(IPC.captureTestToggle)),
+  testGlobalCapturePanel: async (): Promise<CapturePanelInfo | null> =>
+    parseCapturePanelInfo(await ipcRenderer.invoke(IPC.captureTestPanel))
+}
+
+/**
+ * The floating capture window gets its own small bridge: it may submit a line,
+ * dismiss itself, and be reset for the next summon. It has no access to the
+ * Workspace, the editor or the rest of the app's API.
+ */
+const captureApi: OrgxCaptureApi = {
+  submit: async (line: string): Promise<boolean> =>
+    Boolean(await ipcRenderer.invoke(IPC.captureSubmit, line)),
+  dismiss: (): void => {
+    ipcRenderer.send(IPC.captureDismiss)
+  },
+  onReset: (handler: () => void): void => {
+    ipcRenderer.on(IPC.captureReset, () => handler())
+  }
 }
 
 contextBridge.exposeInMainWorld('orgx', api)
+contextBridge.exposeInMainWorld('orgxCapture', captureApi)

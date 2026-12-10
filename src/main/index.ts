@@ -1,7 +1,8 @@
-import { app, BrowserWindow, ipcMain, nativeTheme, shell } from 'electron'
+import { app, BrowserWindow, globalShortcut, ipcMain, nativeTheme, screen, shell } from 'electron'
 import { appendFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { IPC, isDocumentStamp, parseUiPrefs } from '../shared/api'
+import { appendCaptureNode } from '../renderer/src/capture'
 import {
   assertInsideWorkspace,
   flushDocument,
@@ -12,6 +13,7 @@ import {
 } from './atomic-save'
 import { createDocument, renameDocument } from './documents'
 import { openExternalUrl } from './external-url'
+import { createGlobalCapture, type GlobalCapture } from './global-capture'
 import { createPrefsStore } from './prefs'
 import {
   inspectStoredWorkspace,
@@ -22,7 +24,7 @@ import {
 import { writeStartupLog } from './startup'
 import { createUndoStore } from './undo-store'
 import { ensureWelcomeDocument } from './welcome'
-import { createConfigStore } from './workspace'
+import { createConfigStore, resolveDailyDocument } from './workspace'
 import { createWorkspaceIndex, type WorkspaceIndex } from './workspace-index'
 import { resolveSaveTimings } from '../shared/save-timings'
 
@@ -62,6 +64,88 @@ const openedReady = new Promise<OpenedWorkspace | null>((resolve) => {
 let launchNotice: string | null = null
 let mainWindow: BrowserWindow | null = null
 let windowVisibleAt: number | null = null
+let capture: GlobalCapture | null = null
+
+/** Main-window capture requests awaiting the renderer's `captureToToday`. */
+const pendingCaptureRequests = new Map<string, (written: boolean) => void>()
+let captureRequestCounter = 0
+
+function mainWindowCanCapture(): boolean {
+  return (
+    mainWindow !== null &&
+    !mainWindow.isDestroyed() &&
+    !mainWindow.webContents.isDestroyed() &&
+    !mainWindow.webContents.isLoading()
+  )
+}
+
+/**
+ * Ask the open editor to append the line through its own `captureToToday`.
+ * That path keeps a dirty Today in the live buffer, reloads a clean one, and
+ * refreshes the Focus rail without any external-edit banner.
+ */
+function requestMainWindowCapture(line: string): Promise<boolean> {
+  const window = mainWindow
+  if (window === null) return Promise.resolve(false)
+
+  captureRequestCounter += 1
+  const requestId = `capture-${captureRequestCounter}`
+
+  return new Promise<boolean>((resolve) => {
+    const timer = setTimeout(() => {
+      pendingCaptureRequests.delete(requestId)
+      resolve(false)
+    }, 5000)
+
+    pendingCaptureRequests.set(requestId, (written) => {
+      clearTimeout(timer)
+      resolve(written)
+    })
+
+    try {
+      window.webContents.send(IPC.captureRequest, requestId, line)
+    } catch {
+      clearTimeout(timer)
+      pendingCaptureRequests.delete(requestId)
+      resolve(false)
+    }
+  })
+}
+
+/**
+ * No editor window is open (macOS keeps the app alive for global capture):
+ * append on disk through the same atomic save and Index refresh pipeline.
+ */
+async function writeCaptureDirect(line: string): Promise<boolean> {
+  if (opened === null) return false
+
+  const documentPath = resolveDailyDocument(opened.workspace, new Date())
+
+  try {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const snapshot = readDocumentSnapshot(documentPath)
+      const nextText = appendCaptureNode(snapshot.text, line)
+      if (nextText === null) return false
+
+      const result = saveDocument(documentPath, nextText, stampOfSnapshot(snapshot))
+      if (result.kind === 'conflict') continue
+
+      workspaceIndex?.refresh()
+      return true
+    }
+  } catch {
+    return false
+  }
+
+  return false
+}
+
+/** Route one floating capture through the one write authority that exists. */
+async function writeCapture(line: string): Promise<boolean> {
+  if (opened === null) return false
+  if (mainWindowCanCapture()) return requestMainWindowCapture(line)
+  return writeCaptureDirect(line)
+}
 
 function createWindow(): void {
   mainWindow = new BrowserWindow({
@@ -114,6 +198,33 @@ function resolveWorkspaceDocument(documentPath: string): string {
 
 function registerIpc(): void {
   ipcMain.handle(IPC.launch, () => ({ notice: launchNotice }))
+
+  // The floating panel's commit and lifecycle. `capture` is created once a
+  // Workspace is active, so these are safe no-ops before then.
+  ipcMain.handle(IPC.captureStatus, () => capture?.status() ?? { registered: false, notice: null })
+  ipcMain.handle(IPC.captureSubmit, async (_event, line: unknown) => {
+    if (typeof line !== 'string') return false
+    return capture?.submit(line) ?? false
+  })
+  ipcMain.on(IPC.captureDismiss, () => {
+    capture?.dismiss()
+  })
+
+  ipcMain.on(IPC.captureResponse, (_event, requestId: unknown, written: unknown) => {
+    if (typeof requestId !== 'string') return
+    const settle = pendingCaptureRequests.get(requestId)
+    if (settle === undefined) return
+    pendingCaptureRequests.delete(requestId)
+    settle(written === true)
+  })
+
+  if (testHooks) {
+    ipcMain.handle(IPC.captureTestToggle, async () => {
+      if (capture === null) return false
+      return capture.toggle()
+    })
+    ipcMain.handle(IPC.captureTestPanel, () => capture?.panelInfo() ?? null)
+  }
 
   ipcMain.handle(IPC.bootstrap, async () => {
     if (opened === null) opened = await openedReady
@@ -297,6 +408,15 @@ function registerIpc(): void {
   })
 }
 
+function loadCaptureWindow(window: BrowserWindow): Promise<void> {
+  const devUrl = process.env.ELECTRON_RENDERER_URL
+  if (devUrl) {
+    const base = devUrl.endsWith('/') ? devUrl : `${devUrl}/`
+    return window.loadURL(new URL('capture.html', base).toString())
+  }
+  return window.loadFile(join(__dirname, '../renderer/capture.html'))
+}
+
 void app.whenReady().then(async () => {
   registerIpc()
   undoStore.prune()
@@ -328,9 +448,33 @@ void app.whenReady().then(async () => {
 
   if (mainWindow === null) createWindow()
 
-  app.on('activate', () => {
-    if (opened !== null && BrowserWindow.getAllWindows().length === 0) createWindow()
+  // Only now that a Workspace is open can the OS shortcut land anywhere. The
+  // floating window itself is created on first summon, never at launch.
+  const unfocusedTestRun = testHooks && process.env.ORGX_TEST_UNFOCUSED === '1'
+  capture = createGlobalCapture({
+    platform: process.platform,
+    globalShortcut,
+    screen,
+    preloadPath: join(__dirname, '../preload/index.js'),
+    createWindow: (options) => new BrowserWindow(options),
+    loadWindow: (window) => loadCaptureWindow(window as BrowserWindow),
+    canCapture: () => opened !== null,
+    writeCapture,
+    focusable: !unfocusedTestRun,
+    showInactive: unfocusedTestRun,
+    hasVisibleMainWindow: () =>
+      mainWindow !== null && !mainWindow.isDestroyed() && mainWindow.isVisible(),
+    hideApp: unfocusedTestRun ? undefined : () => app.hide()
   })
+  capture.register()
+
+  app.on('activate', () => {
+    if (opened !== null && mainWindow === null) createWindow()
+  })
+})
+
+app.on('will-quit', () => {
+  capture?.dispose()
 })
 
 app.on('window-all-closed', () => {
