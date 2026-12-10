@@ -229,11 +229,17 @@ export class InlineTitle {
 
   /**
    * The draft's editor body is still empty. A brand-new draft starts on an
-   * empty buffer, so the rendered lines are the honest state a blur sees.
+   * empty buffer, so the rendered lines are the honest state a blur sees. The
+   * Stream's quiet placeholder is chrome, never buffer text.
    */
   private bodyIsEmpty(): boolean {
     const content = this.element.ownerDocument.querySelector('#editor .cm-content')
-    return content === null || (content.textContent ?? '') === ''
+    if (content === null) return true
+
+    const text = content.textContent ?? ''
+    const placeholder = content.querySelector('.cm-placeholder')
+    if (placeholder !== null && text === (placeholder.textContent ?? '')) return true
+    return text === ''
   }
 
   /** The blur is handing focus to an open overlay (`⌘K`, `⌘F`, `⌘N`). */

@@ -1,6 +1,12 @@
 import type { Agenda } from '../../shared/agenda'
-import type { BootstrapState, DocumentSummary, OrgxApi, UiPrefs } from '../../shared/api'
-import { formatCalendarDay, splitDocumentTitle } from '../../shared/filename'
+import type { BootstrapState, OrgxApi, UiPrefs } from '../../shared/api'
+import {
+  fileName,
+  formatCalendarDay,
+  isDailyFilename,
+  splitDocumentTitle,
+  titleFromFilename
+} from '../../shared/filename'
 import {
   buildFocusBoard,
   completionMeter,
@@ -52,7 +58,7 @@ const backToStreamButton = element('#back-to-stream', HTMLButtonElement)
 const titleElement = element('#doc-title', HTMLElement)
 const titleErrorElement = element('#doc-title-error', HTMLElement)
 const backlinksElement = element('#backlinks', HTMLElement)
-const tabsElement = element('#tabs', HTMLElement)
+const breadcrumbElement = element('#breadcrumb', HTMLElement)
 const meterElement = element('#meter', HTMLElement)
 const focusToggleElement = element('#focus-toggle', HTMLButtonElement)
 const focusRailElement = element('#focus-rail', HTMLElement)
@@ -66,11 +72,10 @@ const focusAddInput = element('#focus-add-input', HTMLInputElement)
 const streamViewElement = element('#stream-view', HTMLElement)
 const streamTodayLabel = element('#stream-today-label', HTMLElement)
 const streamTodayFile = element('#stream-today-file', HTMLElement)
+const streamTodayBody = element('#stream-today-body', HTMLElement)
 const streamEditorMount = element('#stream-editor-mount', HTMLElement)
 const streamPastElement = element('#stream-past', HTMLElement)
 const streamMoreButton = element('#stream-more', HTMLButtonElement)
-const jotForm = element('#jot-form', HTMLFormElement)
-const jotInput = element('#jot-input', HTMLInputElement)
 
 const isMac = navigator.userAgent.includes('Mac')
 const defaultPrefs: UiPrefs = {
@@ -136,12 +141,11 @@ async function start(): Promise<void> {
 
   /** Which pane the left side shows; the Agenda temporarily owns the canvas. */
   let view: WorkbenchView = 'stream'
-  let viewBeforeAgenda: WorkbenchView = 'stream'
-  /** Stream is sticky until an explicit navigation asks for a Document. */
-  let streamDesired = true
   let agendaVisible = false
   let pastPageSize = STREAM_PAGE_SIZE
   let streamRequest = 0
+  /** `top` after Today is chosen; `keep` while moving between inline days. */
+  let streamScroll: 'keep' | 'top' = 'keep'
   let justDoneId: string | null = null
   let focusCollapsed = prefs.focusRailCollapsed
 
@@ -192,7 +196,6 @@ async function start(): Promise<void> {
         void currentNavigator.value?.toggleFocusTask(row)
       },
       onJump: (row) => {
-        streamDesired = false
         void currentNavigator.value?.jumpToTask(row)
       },
       onAdd: (line) => addTask(line)
@@ -203,16 +206,16 @@ async function start(): Promise<void> {
     streamViewElement,
     streamTodayLabel,
     streamTodayFile,
+    streamTodayBody,
+    streamEditorMount,
     streamPastElement,
     streamMoreButton,
-    jotForm,
-    jotInput,
     {
       onOpenDay: (day) => {
-        streamDesired = false
+        streamScroll = 'keep'
         void currentNavigator.value?.navigate(day.documentPath)
       },
-      onJot: (line) => currentNavigator.value?.captureToToday(line) ?? Promise.resolve(false),
+      onOpenToday: () => void openStream(),
       onLoadMore: () => {
         pastPageSize += STREAM_PAGE_SIZE
         void renderStream()
@@ -220,21 +223,46 @@ async function start(): Promise<void> {
     }
   )
 
+  /** The ISO day the open Document belongs to, or null for a topic Document. */
+  function activeStreamIso(): string | null {
+    const documentPath = currentNavigator.value?.currentDocumentPath() ?? null
+    if (documentPath === null) return null
+    const name = fileName(documentPath)
+    if (!isDailyFilename(name)) return null
+    return titleFromFilename(name)
+  }
+
+  function todayIso(): string {
+    return formatCalendarDay(new Date())
+  }
+
   /**
-   * Today's own file: the editor stays mounted here, so jotting or capturing
-   * never has to switch buffers to keep the Stream current.
+   * Put the live editor in the block of the open Daily Document. Today's block
+   * owns the editor at launch; clicking an earlier day moves it right into that
+   * day's `.stream-day` without leaving `data-view="stream"`.
    */
+  function placeEditor(): void {
+    const iso = activeStreamIso()
+    if (iso === null) return
+    const mount = stream.mountFor(iso, todayIso()) ?? streamEditorMount
+    if (editorElement.parentElement === mount) return
+    mount.append(editorElement)
+  }
+
   function mountEditor(streaming: boolean): void {
     if (streaming) {
-      if (editorElement.parentElement !== streamEditorMount) {
-        streamEditorMount.append(editorElement)
-      }
+      placeEditor()
       return
     }
 
     if (mainElement !== null && editorElement.parentElement !== mainElement) {
       mainElement.insertBefore(editorElement, backlinksElement)
     }
+  }
+
+  /** Daily Documents live in Stream; a topic Document gets its own page. */
+  function desiredView(): WorkbenchView {
+    return currentNavigator.value?.currentIsDaily() === true ? 'stream' : 'document'
   }
 
   function applyView(next: WorkbenchView): void {
@@ -249,16 +277,13 @@ async function start(): Promise<void> {
     editorElement.hidden = false
 
     mountEditor(streaming)
-    renderTabs()
+    renderBreadcrumb()
   }
 
   /** The Agenda replaces the whole left canvas; leaving restores the prior view. */
   function renderAgenda(agenda: Agenda | null): void {
     if (agenda !== null) {
-      if (!agendaVisible) {
-        viewBeforeAgenda = view
-        agendaVisible = true
-      }
+      agendaVisible = true
       rootElement.dataset.view = 'agenda'
       docHeaderElement.hidden = true
       backToStreamButton.hidden = true
@@ -268,15 +293,14 @@ async function start(): Promise<void> {
       // The Agenda is the full canvas; the rail returns when the canvas does.
       focusRailElement.hidden = true
       agendaView.show(agenda)
-      renderTabs()
+      renderBreadcrumb()
       return
     }
 
     agendaVisible = false
     agendaView.hide()
     focusRailElement.hidden = focusCollapsed
-    streamDesired = viewBeforeAgenda === 'stream'
-    applyView(viewBeforeAgenda)
+    applyView(desiredView())
   }
 
   const title = new InlineTitle(titleElement, titleErrorElement, {
@@ -301,80 +325,72 @@ async function start(): Promise<void> {
     onOpenExternalUrl: (url) => void api.openExternalUrl(url)
   })
 
-  /**
-   * Topic Documents the whisper-thin tab strip can reach: non-daily recents,
-   * newest first, four slots (`⌘2`–`⌘5`).
-   */
-  function tabDocuments(): DocumentSummary[] {
-    if (navigator === null) return []
-    const byPath = new Map(navigator.documents().map((document) => [document.documentPath, document]))
-    const seen = new Set<string>()
-    const documents: DocumentSummary[] = []
-
-    for (const documentPath of navigator.recentDocuments()) {
-      if (documents.length >= 4) break
-      if (seen.has(documentPath)) continue
-      seen.add(documentPath)
-      const summary = byPath.get(documentPath)
-      if (summary === undefined || summary.isDaily) continue
-      documents.push(summary)
+  /** The one location line: Stream (with its accent dot), Stream / Title, or Agenda. */
+  function renderBreadcrumb(): void {
+    if (navigator === null) {
+      breadcrumbElement.replaceChildren()
+      return
     }
 
-    return documents
-  }
-
-  function renderTabs(): void {
-    if (navigator === null) return
-    const currentPath = navigator.currentDocumentPath()
-    const streaming = view === 'stream' && !agendaVisible
-
-    const streamTab = document.createElement('button')
-    streamTab.type = 'button'
-    streamTab.id = 'stream-tab'
-    streamTab.className = 'workbench-tab workbench-tab-stream'
-    streamTab.dataset.tab = 'stream'
-    streamTab.textContent = 'Stream'
-    if (streaming) {
-      streamTab.classList.add('workbench-tab-active')
-      streamTab.setAttribute('aria-current', 'page')
+    if (agendaVisible || navigator.isAgendaOpen()) {
+      const label = document.createElement('span')
+      label.className = 'breadcrumb-current'
+      label.textContent = 'Agenda'
+      breadcrumbElement.replaceChildren(label)
+      return
     }
-    streamTab.addEventListener('click', () => void openStream())
 
-    const tabs = tabDocuments().map((summary) => {
-      const tab = document.createElement('button')
-      tab.type = 'button'
-      tab.className = 'workbench-tab workbench-tab-document'
-      tab.dataset.tab = 'document'
-      tab.dataset.tabPath = summary.documentPath
-      tab.textContent = summary.title
-      tab.title = summary.title
-      if (!streaming && currentPath === summary.documentPath) {
-        tab.classList.add('workbench-tab-active')
-        tab.setAttribute('aria-current', 'page')
-      }
-      tab.addEventListener('click', () => void openDocument(summary.documentPath))
-      return tab
-    })
+    if (view === 'stream') {
+      const dot = document.createElement('span')
+      dot.className = 'breadcrumb-dot'
+      dot.setAttribute('aria-hidden', 'true')
 
-    tabsElement.replaceChildren(streamTab, ...tabs)
+      const label = document.createElement('span')
+      label.className = 'breadcrumb-current'
+      label.textContent = 'Stream'
+
+      breadcrumbElement.replaceChildren(dot, label)
+      return
+    }
+
+    const streamLink = document.createElement('button')
+    streamLink.type = 'button'
+    streamLink.id = 'breadcrumb-stream'
+    streamLink.className = 'breadcrumb-link'
+    streamLink.textContent = 'Stream'
+    streamLink.title = 'Back to Stream'
+    streamLink.addEventListener('click', () => void openStream())
+
+    const separator = document.createElement('span')
+    separator.className = 'breadcrumb-separator'
+    separator.textContent = '/'
+    separator.setAttribute('aria-hidden', 'true')
+
+    const current = document.createElement('span')
+    current.className = 'breadcrumb-current'
+    current.textContent = navigator.currentTitle() || 'Untitled'
+    current.title = current.textContent
+
+    breadcrumbElement.replaceChildren(streamLink, separator, current)
   }
 
   async function openStream(): Promise<void> {
     if (navigator === null) return
-    streamDesired = true
     pastPageSize = STREAM_PAGE_SIZE
+    streamScroll = 'top'
     await navigator.openToday()
-    streamDesired = true
-    if (!agendaVisible) {
+    if (!agendaVisible && currentNavigator.value?.currentIsDaily() === true) {
       applyView('stream')
-      void renderStream()
+      // The render triggered by navigation may already have consumed `top`;
+      // the awaited render below is the one that must land at the top.
+      streamScroll = 'top'
+      await renderStream()
     }
     editor.focus()
   }
 
   async function openDocument(documentPath: string): Promise<void> {
     if (navigator === null) return
-    streamDesired = false
     await navigator.navigate(documentPath)
   }
 
@@ -384,22 +400,46 @@ async function start(): Promise<void> {
     const now = new Date()
     const iso = formatCalendarDay(now)
     const plan = deriveStreamDays(navigator.documents(), now, pastPageSize)
+    const activeIso = activeStreamIso()
+    const todayActive = activeIso === iso
+    const scrollTop = streamScroll === 'top' ? 0 : stream.scrollTop()
+    streamScroll = 'keep'
 
-    stream.renderToday(formatStreamDayHeader(iso, now), `${iso}.md`)
+    let todayText = ''
+    if (!todayActive) {
+      try {
+        const snapshot = await api.readDocument(navigator.todayDocumentPath())
+        todayText = splitDocumentTitle(snapshot.text).body
+      } catch {
+        todayText = ''
+      }
+    }
 
     const days = await Promise.all(
       plan.days.map(async (day) => {
+        if (activeIso === day.iso) return { ...day, text: '', active: true }
+
         try {
           const snapshot = await api.readDocument(day.documentPath)
-          return { ...day, text: splitDocumentTitle(snapshot.text).body }
+          return { ...day, text: splitDocumentTitle(snapshot.text).body, active: false }
         } catch {
-          return { ...day, text: '' }
+          return { ...day, text: '', active: false }
         }
       })
     )
 
     if (request !== streamRequest || view !== 'stream' || agendaVisible) return
+
+    // Re-rendering day blocks paints the previously active day as a preview
+    // and can move the one editor. If it held focus before the swap, it gets
+    // focus back after landing in its new block.
+    const hadFocus = editorElement.contains(document.activeElement)
+
+    stream.renderToday(formatStreamDayHeader(iso, now), `${iso}.md`, todayText, todayActive)
     stream.renderDays(days, plan.hasMore)
+    placeEditor()
+    if (hadFocus) editor.focus()
+    stream.setScrollTop(scrollTop)
   }
 
   function renderMeter(agenda: Agenda): void {
@@ -482,17 +522,11 @@ async function start(): Promise<void> {
     },
     onAgenda: renderAgenda,
     onChrome: () => {
-      const daily = navigator?.currentIsDaily() === true
-      if (!daily) streamDesired = false
       if (!agendaVisible) {
-        applyView(streamDesired && daily ? 'stream' : 'document')
-        if (view === 'stream') {
-          void renderStream()
-        } else {
-          renderTabs()
-        }
+        applyView(desiredView())
+        if (view === 'stream') void renderStream()
       } else {
-        renderTabs()
+        renderBreadcrumb()
       }
       void refreshTasks()
     },
@@ -531,7 +565,6 @@ async function start(): Promise<void> {
       ...createSearchConfig({
         search: (query) => api.search(query),
         openResult: (result) => {
-          streamDesired = false
           void currentNavigator.value?.openResult(result)
         },
         createDocument: (query) => void currentNavigator.value?.createAndOpen(query)
@@ -554,6 +587,7 @@ async function start(): Promise<void> {
 
     const selection = editor.selection()
     const editorScrollTop = editor.scrollTop()
+    const streamScrollTop = view === 'stream' ? streamViewElement.scrollTop : null
     const agendaScrollTop =
       currentNavigator.value?.isAgendaOpen() === true ? agendaViewElement.scrollTop : null
 
@@ -563,18 +597,10 @@ async function start(): Promise<void> {
       }),
       onClose: () => {
         editor.restoreSelection(selection, editorScrollTop)
+        if (streamScrollTop !== null) streamViewElement.scrollTop = streamScrollTop
         if (agendaScrollTop !== null) agendaViewElement.scrollTop = agendaScrollTop
       }
     })
-  }
-
-  function activateTab(index: number): void {
-    if (index === 0) {
-      void openStream()
-      return
-    }
-    const document = tabDocuments()[index - 1]
-    if (document !== undefined) void openDocument(document.documentPath)
   }
 
   window.addEventListener('keydown', (event) => {
@@ -602,19 +628,17 @@ async function start(): Promise<void> {
 
     if (overlay.isOpen()) return
 
-    // `⌘1`–`⌘5` tabs: Stream, then up to four recent topic Documents.
+    // `⌘1` and `⌘T` both land on Today at the top of Stream. There are no
+    // shifting MRU tabs to cycle: one navigation model, one breadcrumb.
     if (mod && !event.shiftKey && !event.altKey && !event.repeat) {
-      const slot = /^(?:Digit|Numpad)([1-5])$/.exec(event.code)
-      const byKey = /^[1-5]$/.exec(key)
-      const number = slot !== null ? Number(slot[1]) : byKey !== null ? Number(byKey[0]) : null
-      if (number !== null) {
+      const slot = /^(?:Digit|Numpad)1$/.exec(event.code)
+      if (slot !== null) {
         event.preventDefault()
-        activateTab(number - 1)
+        void openStream()
         return
       }
     }
 
-    // `⌘T` returns to Stream / Today, exactly like `⌘1`.
     if (mod && !event.shiftKey && !event.altKey && (key === 't' || event.code === 'KeyT')) {
       event.preventDefault()
       void openStream()

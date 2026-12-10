@@ -37,6 +37,14 @@ interface CalendarDay {
 /** How many recent Daily Documents Stream shows before offering more. */
 export const STREAM_PAGE_SIZE = 7
 
+/**
+ * The sidebar's `DOCUMENTS` list: topic Documents only. Daily Documents live
+ * in Stream, so a long journal never crowds out the Documents people named.
+ */
+export function topicDocuments(documents: readonly DocumentSummary[]): DocumentSummary[] {
+  return documents.filter((document) => !document.isDaily)
+}
+
 /** One earlier Daily Document in the continuous Stream. */
 export interface StreamDay {
   iso: string

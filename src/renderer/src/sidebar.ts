@@ -4,6 +4,7 @@
  */
 
 import type { DocumentSummary } from '../../shared/api'
+import { topicDocuments } from '../../shared/workbench'
 
 export interface SidebarCallbacks {
   onOpen: (documentPath: string) => void
@@ -87,7 +88,7 @@ export class Sidebar {
   private renderList(): void {
     const recentRank = new Map(this.recentPaths.map((path, index) => [path, index]))
 
-    const sorted = [...this.documents].sort((left, right) => {
+    const sorted = [...topicDocuments(this.documents)].sort((left, right) => {
       const leftRank = recentRank.get(left.documentPath)
       const rightRank = recentRank.get(right.documentPath)
 

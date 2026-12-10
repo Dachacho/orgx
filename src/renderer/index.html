@@ -41,7 +41,7 @@
           </button>
         </div>
 
-        <nav id="tabs" class="workbench-tabs" aria-label="Open Documents"></nav>
+        <nav id="breadcrumb" class="topbar-breadcrumb" aria-label="Location"></nav>
 
         <div class="topbar-right">
           <span
@@ -68,7 +68,7 @@
       <div id="shell">
         <aside id="sidebar" aria-label="Workspace" hidden>
           <section class="sidebar-section">
-            <h2 class="sidebar-label">TODAY</h2>
+            <h2 class="sidebar-label">STREAM</h2>
             <button type="button" class="sidebar-row" data-nav="today">
               <span class="sidebar-row-title">Today</span>
             </button>
@@ -115,19 +115,8 @@
                 <span id="stream-today-label" class="stream-day-label"></span>
                 <span id="stream-today-file" class="stream-day-file"></span>
               </header>
-              <div id="stream-editor-mount" class="stream-editor-mount"></div>
-              <form id="jot-form" class="jot-form">
-                <span class="jot-hash" aria-hidden="true">#</span>
-                <input
-                  id="jot-input"
-                  class="jot-input"
-                  type="text"
-                  autocomplete="off"
-                  spellcheck="false"
-                  aria-label="Jot into today"
-                  placeholder="jot..."
-                />
-              </form>
+              <div id="stream-today-body" class="stream-day-body" hidden></div>
+              <div id="stream-editor-mount" class="stream-day-mount"></div>
             </div>
 
             <div id="stream-past" class="stream-past"></div>
@@ -196,12 +185,14 @@
               placeholder="Add task..."
             />
           </form>
-          <div id="focus-open" class="focus-list" role="list" aria-label="Open Tasks"></div>
-          <div id="focus-clear" class="focus-clear" hidden></div>
-          <section id="focus-done-section" class="focus-done-section" hidden>
-            <h2 class="focus-section focus-done-label">DONE TODAY</h2>
-            <div id="focus-done" class="focus-list" role="list" aria-label="Done today"></div>
-          </section>
+          <div id="focus-body" class="focus-body">
+            <div id="focus-open" class="focus-list" role="list" aria-label="Open Tasks"></div>
+            <div id="focus-clear" class="focus-clear" hidden></div>
+            <section id="focus-done-section" class="focus-done-section" hidden>
+              <h2 class="focus-section focus-done-label">DONE TODAY</h2>
+              <div id="focus-done" class="focus-list" role="list" aria-label="Done today"></div>
+            </section>
+          </div>
         </aside>
       </div>
 

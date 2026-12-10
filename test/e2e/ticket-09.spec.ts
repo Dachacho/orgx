@@ -35,9 +35,15 @@ async function openSidebar(window: Page): Promise<void> {
 }
 
 function editorScrollTop(page: Page): Promise<number> {
-  return page
-    .locator('#editor .cm-scroller')
-    .evaluate((element) => (element instanceof HTMLElement ? element.scrollTop : 0))
+  return page.evaluate(() => {
+    const app = document.querySelector('#app')
+    if (app?.getAttribute('data-view') === 'stream') {
+      const stream = document.querySelector('#stream-view')
+      return stream instanceof HTMLElement ? stream.scrollTop : 0
+    }
+    const scroller = document.querySelector('#editor .cm-scroller')
+    return scroller instanceof HTMLElement ? scroller.scrollTop : 0
+  })
 }
 
 function agendaScrollTop(page: Page): Promise<number> {
@@ -265,8 +271,13 @@ test.describe('unsaved open-buffer capture timing', () => {
     await expect.poll(() => todayText(box), FAST_POLL).toContain('# TODO Folded capture')
 
     // Scrolling back to the fold proves the subtree stayed collapsed.
-    await window.locator('#editor .cm-scroller').evaluate((element) => {
-      if (element instanceof HTMLElement) element.scrollTop = 0
+    await window.evaluate(() => {
+      const app = document.querySelector('#app')
+      const target =
+        app?.getAttribute('data-view') === 'stream'
+          ? document.querySelector('#stream-view')
+          : document.querySelector('#editor .cm-scroller')
+      if (target instanceof HTMLElement) target.scrollTop = 0
     })
     await expect
       .poll(() => window.locator('.fold-marker[data-folded="true"]').count())

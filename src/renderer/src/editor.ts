@@ -6,7 +6,7 @@ import {
 } from '@codemirror/commands'
 import { foldEffect, foldedRanges, unfoldEffect } from '@codemirror/language'
 import { EditorState, Transaction, type Extension, type StateEffect } from '@codemirror/state'
-import { EditorView, keymap, type KeyBinding } from '@codemirror/view'
+import { EditorView, keymap, placeholder, type KeyBinding } from '@codemirror/view'
 import type { LinkTargetRecord } from '../../shared/api'
 import type { LinkTarget } from '../../shared/links'
 import { createInlineMarkdown } from './inline-markdown'
@@ -284,6 +284,7 @@ export function createOutlineEditor(options: OutlineEditorOptions): OutlineEdito
     ]),
     history(),
     EditorView.lineWrapping,
+    placeholder('Write something...'),
     EditorView.contentAttributes.of({
       spellcheck: 'false',
       autocapitalize: 'off',
